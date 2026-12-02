@@ -20,5 +20,29 @@ services:
       timeout: 5s
       retries: 5
 
+  # Firmador oficial del Ministerio de Hacienda (svfe-api-firmador). Firma los DTE con el
+  # certificado del emisor; nunca habla con Hacienda. Solo hace falta con DTE_MODE="mh":
+  # las pruebas y el desarrollo normal usan DTE_MODE="mock".
+  #   docker compose --profile fiscal up firmador
+  # El certificado va FUERA de git, en ./volumes/firmador/uploads/<NIT>.crt. La contrasena
+  # de la llave privada viaja en cada peticion; aqui no se guarda.
+  firmador:
+    image: svfe/svfe-api-firmador:v20260316@sha256:17515d76abc1a07a13e3a054f9aae72f9c128e61314554eb2fb9589f22c1cfb5
+    container_name: castillo-auto-parts-firmador
+    profiles:
+      - fiscal
+    platform: linux/amd64
+    ports:
+      # 8113 es el puerto documentado por Hacienda; esta imagen escucha en 8080.
+      - "127.0.0.1:8113:8080"
+    volumes:
+      - ./volumes/firmador/uploads:/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/firmardocumento/status || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
 volumes:
   postgres-data:
