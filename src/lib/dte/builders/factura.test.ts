@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DteBuildError, type DteEmisor } from "./common";
+import { DteBuildError } from "./common";
+import { emisor } from "./fixtures";
 import { buildFactura, type FacturaInput } from "./factura";
 import { officialSchemaErrors } from "./official-schema";
 
-export const emisor: DteEmisor = {
-  legalName: "Castillo Comercio y Tecnología, S.A.S. de C.V.", tradeName: "Castillo Auto Parts",
-  nit: "0614-010126-101-0", nrc: "123456-7", activityCode: "45301",
-  activityDescription: "Venta de partes, piezas y accesorios nuevos para vehículos automotores",
-  departamento: "06", municipio: "23", distrito: "14", addressLine: "Calle de prueba #1, San Salvador",
-  phone: "2222-3333", email: "facturacion@example.com", establishmentCode: "M001", pointOfSaleCode: "P001",
-};
 
 const input = (overrides: Partial<FacturaInput> = {}): FacturaInput => ({
   ambiente: "00",

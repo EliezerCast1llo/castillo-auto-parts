@@ -1,11 +1,68 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildOrderFiscalData,
   buildOrderNumber,
   calculateIncludedTaxCents,
   calculateOrderTaxCents,
   checkoutSchema,
   parseCheckoutFormData,
 } from "./checkout";
+
+describe("fiscal document at checkout", () => {
+  const base = { fulfillmentMethod: "PICKUP", paymentMethod: "online_card", customerName: "María Pérez", customerEmail: "a@b.com", customerPhone: "77777777" };
+  const taxpayer = {
+    ...base, fiscalDocumentType: "03", fiscalName: "Taller El Rápido, S.A. de C.V.", fiscalNit: "0614-150390-102-3",
+    fiscalNrc: "98765-4", fiscalActivityCode: "45201", fiscalDistrito: "06-22-17", fiscalAddress: "Boulevard de prueba #10",
+  };
+  const paths = (input: object) => {
+    const parsed = checkoutSchema.safeParse(input);
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join("."));
+  };
+
+  it("defaults to a Factura that asks the buyer for nothing", () => {
+    const parsed = checkoutSchema.parse(base);
+    expect(parsed.fiscalDocumentType).toBe("01");
+    expect(buildOrderFiscalData(parsed)).toEqual({ requestedDocumentType: "01", receiverDocumentType: null, receiverDocument: null });
+  });
+
+  it("accepts an optional DUI or NIT on a Factura and rejects a malformed one", () => {
+    expect(buildOrderFiscalData(checkoutSchema.parse({ ...base, fiscalIdentityKind: "13", fiscalIdentityNumber: "01234567-8" })))
+      .toEqual({ requestedDocumentType: "01", receiverDocumentType: "13", receiverDocument: "012345678" });
+    expect(paths({ ...base, fiscalIdentityKind: "13", fiscalIdentityNumber: "1234" })).toEqual(["fiscalIdentityNumber"]);
+    expect(paths({ ...base, fiscalIdentityKind: "36", fiscalIdentityNumber: "012345678" })).toEqual(["fiscalIdentityNumber"]);
+    expect(paths({ ...base, fiscalIdentityNumber: "012345678" })).toEqual(["fiscalIdentityNumber"]);
+  });
+
+  it("stores the full taxpayer with Hacienda's codes for a crédito fiscal", () => {
+    expect(buildOrderFiscalData(checkoutSchema.parse(taxpayer))).toEqual({
+      requestedDocumentType: "03", receiverName: "Taller El Rápido, S.A. de C.V.", receiverDocumentType: "36",
+      receiverDocument: "06141503901023", receiverNrc: "987654", activityCode: "45201",
+      activityDescription: "Reparación mecánica de vehículos automotores",
+      departamento: "06", municipio: "22", distrito: "17", addressLine: "Boulevard de prueba #10",
+    });
+  });
+
+  it("requires every taxpayer field for a crédito fiscal", () => {
+    expect(paths({ ...base, fiscalDocumentType: "03" }).sort())
+      .toEqual(["fiscalActivityCode", "fiscalAddress", "fiscalDistrito", "fiscalName", "fiscalNit", "fiscalNrc"]);
+    expect(paths({ ...taxpayer, fiscalNit: "123" })).toEqual(["fiscalNit"]);
+    expect(paths({ ...taxpayer, fiscalActivityCode: "00000" })).toEqual(["fiscalActivityCode"]);
+    expect(paths({ ...taxpayer, fiscalDistrito: "06-99-17" })).toEqual(["fiscalDistrito"]);
+    expect(paths({ ...base, fiscalDocumentType: "07" })).toEqual(["fiscalDocumentType"]);
+  });
+
+  it("drops the fields of the document type that was not chosen", () => {
+    expect(buildOrderFiscalData(checkoutSchema.parse({ ...taxpayer, fiscalDocumentType: "01" })))
+      .toEqual({ requestedDocumentType: "01", receiverDocumentType: null, receiverDocument: null });
+  });
+
+  it("reads the fiscal fields from the form", () => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ ...taxpayer, latitude: "", longitude: "" })) form.set(key, value);
+    const parsed = parseCheckoutFormData(form);
+    expect(parsed.success && parsed.data.fiscalNit).toBe("0614-150390-102-3");
+  });
+});
 
 describe("checkout helpers", () => {
   it("rejects the historical method in new checkouts", () => {

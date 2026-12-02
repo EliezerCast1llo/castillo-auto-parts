@@ -8,6 +8,7 @@ import { clearCart, getCart, type CartSummary } from "./cart";
 import { logError } from "./logger";
 import {
   buildFormattedAddress,
+  buildOrderFiscalData,
   buildOrderNumber,
   calculateIncludedTaxCents,
   calculateOrderTaxCents,
@@ -233,6 +234,7 @@ export async function createGuestCheckoutFromCart(
           customerEmail: parsed.data.customerEmail,
           customerName: parsed.data.customerName,
           customerPhone: parsed.data.customerPhone,
+          fiscalData: { create: buildOrderFiscalData(parsed.data) },
           items: {
             create: orderLines,
           },
@@ -443,6 +445,9 @@ export function buildIntentFingerprint(cart: CartSummary, input: CheckoutInput):
     `lng:${input.longitude ?? ""}`,
     `fa:${input.formattedAddress ?? ""}`,
     `pl:${input.placeId ?? ""}`,
+    // El documento fiscal es parte del intento: corregir un NIT no debe reproducir la
+    // orden anterior con el dato equivocado.
+    `fd:${JSON.stringify(buildOrderFiscalData(input))}`,
   ].join("|");
 }
 

@@ -1,10 +1,10 @@
 # Facturación electrónica (DTE)
 
-Fecha: 2026-12-02. Estado: cimientos y emisión de Factura (01) construidos y probados contra el
-simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda todavía: la sociedad
+Fecha: 2026-12-02. Estado: cimientos, checkout con documento fiscal y emisión de Factura (01) y
+Crédito Fiscal (03) construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda todavía: la sociedad
 aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: checkout con datos fiscales y CCF, invalidación, nota de crédito y retorno,
+Falta: invalidación, nota de crédito y retorno,
 contingencia, versión legible (PDF), entrega por correo y pantallas de administración.
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
@@ -132,6 +132,27 @@ vacío no se emite nada: así el historial anterior a la puesta en marcha no se 
 
 La forma de pago se declara como tarjeta de crédito (CAT-017 `03`) porque el cobro con Wompi
 no distingue débito de crédito en lo que se guarda. Pendiente de ratificar con el contador.
+
+## Documento fiscal en el checkout
+
+El comprador elige entre **Factura** (por defecto) y **Crédito fiscal**.
+
+- Factura: no pide nada. Puede agregar DUI o NIT si quiere; nunca es condición para comprar.
+- Crédito fiscal: nombre o razón social, NIT, NRC, giro (CAT-019), distrito del domicilio
+  fiscal (de ahí salen departamento y municipio) y dirección. Todos obligatorios.
+
+Lo declarado se guarda en `OrderFiscalData` y forma parte de la huella de idempotencia del
+checkout. Si a una orden de crédito fiscal le faltan datos, no se emite nada: nunca se degrada
+a Factura por cuenta propia.
+
+### Cómo se separa el IVA en el crédito fiscal
+
+La tienda cobra precios con IVA incluido y el CCF declara montos sin IVA. Por ítem, precio y
+venta netos van con 8 decimales. En el resumen, la venta gravada es esa suma redondeada al
+centavo y el IVA es lo que falta para llegar a lo cobrado. Así `totalPagar` coincide con el
+cargo a la tarjeta, y el IVA queda a menos de un centavo del 13 % de la venta gravada: dentro
+de la holgura de un centavo que fija Hacienda. Ningún CCF se ha transmitido aún a Hacienda;
+esta regla hay que confirmarla en el ambiente de pruebas.
 
 ## Modelo de datos
 
