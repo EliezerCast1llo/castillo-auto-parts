@@ -529,35 +529,39 @@ model DteContingencyBatch {
 /// Datos del emisor. Fila unica (id "default"). El certificado de firma nunca vive
 /// aqui: se monta como archivo en el servicio firmador.
 model FiscalProfile {
-  id                   String    @id @default("default")
-  legalName            String
-  tradeName            String?
-  nit                  String
-  nrc                  String
+  id                        String    @id @default("default")
+  legalName                 String
+  tradeName                 String?
+  nit                       String
+  nrc                       String
   /// CAT-019; debe coincidir con la tarjeta de IVA.
-  activityCode         String
-  activityDescription  String
+  activityCode              String
+  activityDescription       String
   /// CAT-012 / CAT-013 / CAT-008.
-  departamento         String
-  municipio            String
-  distrito             String
-  addressLine          String
-  phone                String
-  email                String
-  establishmentCode    String    @default("M001")
-  pointOfSaleCode      String    @default("P001")
+  departamento              String
+  municipio                 String
+  distrito                  String
+  addressLine               String
+  phone                     String
+  email                     String
+  establishmentCode         String    @default("M001")
+  pointOfSaleCode           String    @default("P001")
   /// "test" o "production".
-  environment          String    @default("test")
+  environment               String    @default("test")
   /// {apiPassword, certPassword} sellado con DTE_CREDENTIALS_KEY.
-  encryptedCredentials String?   @db.Text
+  encryptedCredentials      String?   @db.Text
   /// Sube con cada cambio de credenciales; forma parte de la llave del cache de tokens.
-  credentialRevision   Int       @default(0)
-  certificateExpiresAt DateTime?
+  credentialRevision        Int       @default(0)
+  certificateExpiresAt      DateTime?
   /// Solo se emite para ordenes pagadas desde este instante. Null: no se emite nada.
   /// Evita facturar de golpe el historial previo a la puesta en marcha.
-  issueOrdersPaidFrom  DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  issueOrdersPaidFrom       DateTime?
+  /// Quien realiza los eventos de invalidacion: nombre y documento (CAT-022) que exige Hacienda.
+  eventResponsibleName      String?
+  eventResponsibleDocType   String?
+  eventResponsibleDocNumber String?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 }
 
 /// Lo que el cliente pidio y declaro en el checkout. Es una foto: no cambia aunque

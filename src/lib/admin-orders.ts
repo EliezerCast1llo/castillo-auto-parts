@@ -1,5 +1,8 @@
 import { InventoryStatus, OrderStatus, type Prisma } from "@prisma/client";
 import { writeAdminAuditLog } from "./admin-audit";
+import { dteMode } from "./dte/config";
+import { dteEvent } from "./dte/emit";
+import { DteReversalError, FISCAL_REVERSAL_ACTIONS, createReversalDraft, orderFiscalState, type FiscalReversalAction } from "./dte/reversal";
 import { DEFAULT_LOCATION_CODE } from "./fulfillment";
 
 // ---------------------------------------------------------------------------
@@ -54,7 +57,25 @@ export const allowedAdminOrderStatuses: OrderStatus[] = [
   OrderStatus.REFUNDED,
 ];
 
-export type AdminOrderStatusErrorCode = "invalid_transition" | "not_found";
+export type AdminOrderStatusErrorCode =
+  | "invalid_transition"
+  | "not_found"
+  /** La orden tiene un documento fiscal sellado: hay que decidir que hacer con el. */
+  | "fiscal_action_required"
+  | "fiscal_action_invalid"
+  /** El documento fiscal aun espera respuesta de Hacienda. */
+  | "fiscal_in_flight"
+  | "fiscal_profile_incomplete";
+
+/**
+ * Que hacer con el documento fiscal sellado al cancelar o reembolsar. `DEFER` deja la
+ * decision para despues: la orden cambia y el documento queda vigente, pendiente de revision.
+ */
+export type AdminFiscalAction = FiscalReversalAction | "DEFER";
+
+export function parseAdminFiscalAction(value: string): AdminFiscalAction | undefined {
+  return value === "DEFER" ? value : FISCAL_REVERSAL_ACTIONS.find((option) => option === value);
+}
 
 export class AdminOrderStatusError extends Error {
   constructor(readonly code: AdminOrderStatusErrorCode) {
@@ -86,9 +107,13 @@ export async function updateOrderStatusForAdmin(
   {
     orderNumber,
     status,
+    fiscalAction,
+    fiscalReason,
   }: {
     orderNumber: string;
     status: OrderStatus;
+    fiscalAction?: AdminFiscalAction;
+    fiscalReason?: string | null;
   },
 ) {
   await tx.$queryRaw`SELECT id FROM "Order" WHERE "orderNumber" = ${orderNumber} FOR UPDATE`;
@@ -122,6 +147,29 @@ export async function updateOrderStatusForAdmin(
     throw new AdminOrderStatusError("invalid_transition");
   }
 
+  // Cancelar o reembolsar una orden con documento fiscal sellado exige decidir su reversion.
+  // Nada es automatico: lo elige administracion o contabilidad.
+  let fiscalInvoiceId: string | null = null;
+  let fiscalOutcome: AdminFiscalAction | null = null;
+  if (stockRestoringOrderStatuses.has(status) && existingOrder.status !== status && dteMode() !== "manual") {
+    const fiscal = await orderFiscalState(tx, existingOrder.id);
+    if (fiscal.kind === "in_flight") throw new AdminOrderStatusError("fiscal_in_flight");
+    if (fiscal.kind === "sealed") {
+      if (!fiscalAction) throw new AdminOrderStatusError("fiscal_action_required");
+      fiscalOutcome = fiscalAction;
+      if (fiscalAction === "DEFER") {
+        await dteEvent(tx, fiscal.saleId, "reversal_deferred", { orderStatus: status });
+      } else {
+        try {
+          fiscalInvoiceId = await createReversalDraft(tx, { saleId: fiscal.saleId, action: fiscalAction, reason: fiscalReason });
+        } catch (error) {
+          if (!(error instanceof DteReversalError)) throw error;
+          throw new AdminOrderStatusError(error.code === "profile_incomplete" ? "fiscal_profile_incomplete" : "fiscal_action_invalid");
+        }
+      }
+    }
+  }
+
   const shouldRestoreStock =
     existingOrder.status === OrderStatus.PAID_PENDING_SHIPMENT &&
     stockRestoringOrderStatuses.has(status);
@@ -150,6 +198,7 @@ export async function updateOrderStatusForAdmin(
     entityLabel: orderNumber,
     entityType: "Order",
     metadata: {
+      fiscalAction: fiscalOutcome,
       nextStatus: status,
       previousShipmentStatus: existingOrder.shipment?.status ?? null,
       previousStatus: existingOrder.status,
@@ -158,6 +207,8 @@ export async function updateOrderStatusForAdmin(
   });
 
   return {
+    /** Reversion fiscal creada: quien llama la procesa con `resumeDte` despues del commit. */
+    fiscalInvoiceId,
     nextStatus: status,
     previousStatus: existingOrder.status,
     stockRestored: shouldRestoreStock,
