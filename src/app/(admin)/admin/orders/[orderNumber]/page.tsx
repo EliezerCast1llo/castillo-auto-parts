@@ -6,6 +6,8 @@ import { AdminNav } from "@/components/admin/admin-nav";
 import { SiteHeader } from "@/components/site-header";
 import { requireAdminRole } from "@/lib/admin-auth";
 import { db } from "@/lib/db";
+import { dteMode } from "@/lib/dte/config";
+import { orderFiscalState, type FiscalReversalAction } from "@/lib/dte/reversal";
 import { formatCurrency } from "@/lib/money";
 import {
   formatDateTime,
@@ -68,6 +70,10 @@ export default async function AdminOrderDetailPage({
           },
         },
       },
+      invoices: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, kind: true, status: true, documentType: true, controlNumber: true, generationCode: true, receptionSeal: true, errorMessage: true },
+      },
       shipment: true,
     },
     where: {
@@ -78,6 +84,10 @@ export default async function AdminOrderDetailPage({
   if (!order) {
     notFound();
   }
+
+  // Que hacer con el documento fiscal al cancelar o reembolsar lo deciden administracion y contabilidad.
+  const fiscal = dteMode() === "manual" ? ({ kind: "none" } as const) : await orderFiscalState(db, order.id);
+  const decidesFiscal = adminUser.role === "ADMIN" || adminUser.role === "ACCOUNTING";
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -190,12 +200,62 @@ export default async function AdminOrderDetailPage({
                       ))}
                     </select>
                   </label>
+                  {fiscal.kind === "sealed" && decidesFiscal ? (
+                    <fieldset className="space-y-3 rounded-md border border-border p-3">
+                      <legend className="px-1 text-sm font-semibold">Documento fiscal</legend>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Esta orden tiene un documento sellado por Hacienda. Si la cancelas o la
+                        reembolsas, indica qué hacer con él.
+                        {fiscal.invalidationWindow
+                          ? fiscal.invalidationWindow.expired
+                            ? " El plazo para invalidarlo ya venció."
+                            : ` Se puede invalidar hasta el ${formatDateTime(fiscal.invalidationWindow.deadline, defaultLocale)}.`
+                          : ""}
+                      </p>
+                      <label className="block text-sm font-semibold">
+                        Acción fiscal
+                        <select className="mt-2 h-11 w-full rounded-md border border-border bg-background px-3 text-sm" defaultValue="" name="fiscalAction">
+                          <option value="">Elegir…</option>
+                          {fiscal.actions.map((action) => (
+                            <option key={action} value={action}>{fiscalActionLabels[action]}</option>
+                          ))}
+                          <option value="DEFER">Decidir después (queda pendiente de revisión)</option>
+                        </select>
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Motivo (opcional)
+                        <input className="mt-2 h-11 w-full rounded-md border border-border bg-background px-3 text-sm" maxLength={200} name="fiscalReason" type="text" />
+                      </label>
+                    </fieldset>
+                  ) : null}
+                  {fiscal.kind === "in_flight" ? (
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      El documento fiscal aún espera respuesta de Hacienda. Mientras tanto la orden
+                      no se puede cancelar ni reembolsar.
+                    </p>
+                  ) : null}
                   <button className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-white">
                     Guardar estado
                   </button>
                 </form>
               )}
             </section>
+
+            {order.invoices.length > 0 ? (
+              <section className="rounded-md border border-border bg-card p-5">
+                <h2 className="text-lg font-bold text-primary">Documentos fiscales</h2>
+                <ul className="mt-4 space-y-3 text-sm">
+                  {order.invoices.map((invoice) => (
+                    <li className="rounded-md bg-background p-3" key={invoice.id}>
+                      <p className="font-semibold">{fiscalKindLabels[invoice.kind]} · {fiscalStatusLabels[invoice.status] ?? invoice.status}</p>
+                      <p className="mt-1 break-all text-xs text-muted-foreground">{invoice.controlNumber ?? invoice.generationCode ?? "Sin número"}</p>
+                      {invoice.receptionSeal ? <p className="mt-1 break-all text-xs text-muted-foreground">Sello: {invoice.receptionSeal}</p> : null}
+                      {invoice.status === "REJECTED" && invoice.errorMessage ? <p className="mt-1 text-xs text-red-700">{invoice.errorMessage}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
             <section className="rounded-md border border-border bg-card p-5">
               <div className="flex items-center gap-2">
@@ -281,10 +341,38 @@ function SummaryRow({ label, strong, value }: { label: string; strong?: boolean;
   );
 }
 
+const fiscalActionLabels: Record<FiscalReversalAction, string> = {
+  CREDIT_NOTE: "Emitir nota de crédito",
+  INVALIDATION: "Invalidar el documento",
+  RETURN_EVENT: "Registrar evento de retorno",
+};
+
+const fiscalKindLabels: Record<string, string> = {
+  CREDIT_NOTE: "Nota de crédito",
+  INVALIDATION: "Invalidación",
+  RETURN_EVENT: "Evento de retorno",
+  SALE: "Documento de venta",
+};
+
+const fiscalStatusLabels: Record<string, string> = {
+  DRAFT: "En proceso",
+  ISSUED: "Sellado",
+  ISSUED_WITH_OBSERVATIONS: "Sellado con observaciones",
+  REJECTED: "Rechazado por Hacienda",
+  SIGNING: "En proceso",
+  TRANSMITTING: "Esperando a Hacienda",
+  VOIDED: "Invalidado",
+  VOID_PENDING: "Invalidación en curso",
+};
+
 function getStatusMessage(status: string) {
   const messages: Record<string, string> = {
     db_unavailable: "No pudimos actualizar la orden. Revisa la conexión de base de datos.",
     invalid_transition: "No se puede realizar esa transición de estado desde este panel.",
+    fiscal_action_invalid: "Esa acción fiscal no aplica a este documento o ya fue revertido.",
+    fiscal_action_required: "La orden tiene un documento fiscal sellado. Elige qué hacer con él antes de cancelar o reembolsar.",
+    fiscal_in_flight: "El documento fiscal aún espera respuesta de Hacienda. Intenta de nuevo en unos minutos.",
+    fiscal_profile_incomplete: "Faltan datos del perfil fiscal para generar ese documento (por ejemplo, el responsable de los eventos).",
     not_found: "No encontramos esa orden.",
     updated: "Estado de orden actualizado.",
   };

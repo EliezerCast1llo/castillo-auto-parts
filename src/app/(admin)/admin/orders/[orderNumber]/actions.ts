@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   AdminOrderStatusError,
+  parseAdminFiscalAction,
   parseAdminOrderStatus,
   updateOrderStatusForAdmin,
 } from "@/lib/admin-orders";
@@ -16,7 +17,12 @@ export async function updateAdminOrderStatus(formData: FormData) {
   const orderNumber = formString(formData, "orderNumber");
   const status = parseAdminOrderStatus(formString(formData, "status"));
 
-  await requireAdminRole("ADMIN", "SALES", "WAREHOUSE", "SUPPORT", "ACCOUNTING");
+  const adminUser = await requireAdminRole("ADMIN", "SALES", "WAREHOUSE", "SUPPORT", "ACCOUNTING");
+  // Solo administracion y contabilidad deciden sobre un documento fiscal. Para los demas
+  // roles la orden cambia y la decision queda pendiente.
+  const decidesFiscal = adminUser.role === "ADMIN" || adminUser.role === "ACCOUNTING";
+  const fiscalAction = decidesFiscal ? parseAdminFiscalAction(formString(formData, "fiscalAction")) : "DEFER";
+  const fiscalReason = decidesFiscal ? formString(formData, "fiscalReason") : null;
 
   if (!orderNumber || !status) {
     redirect(`/admin/orders/${orderNumber || ""}?estado=invalid`);
@@ -24,10 +30,13 @@ export async function updateAdminOrderStatus(formData: FormData) {
 
   try {
     await observeOperation("reconciliation", async () => {
-      await db.$transaction(async (tx) => {
-        await updateOrderStatusForAdmin(tx, { orderNumber, status });
-      });
+      const result = await db.$transaction((tx) => updateOrderStatusForAdmin(tx, { orderNumber, status, fiscalAction, fiscalReason }));
       await logInfo({ context: "reconciliation", outcome: "completed" });
+      if (result?.fiscalInvoiceId) {
+        // Despues del commit y sin lanzar: si Hacienda no responde, el cron lo retoma.
+        const { resumeDte } = await import("@/lib/dte/emit");
+        await resumeDte(result.fiscalInvoiceId);
+      }
     }, undefined, { isExpectedError: (error) => error instanceof AdminOrderStatusError });
   } catch (error) {
     if (error instanceof AdminOrderStatusError) {
