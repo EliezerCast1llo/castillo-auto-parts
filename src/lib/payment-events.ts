@@ -16,6 +16,7 @@ import {
   hashOrderAccessToken,
 } from "./order-access-token";
 import type { PaymentWebhookEvent } from "./payments";
+import { ensureOrderDte } from "./dte/emit";
 import { defaultLocale } from "@/lib/i18n/config";
 import { isLocale } from "@/lib/i18n/params";
 
@@ -189,6 +190,8 @@ export async function processPaymentWebhookEvent(
 
     if (result.status === "processed") {
       await ensureBoxfulShipment(payment.order.orderNumber);
+      // Nunca lanza y no bloquea la orden: un DTE pendiente lo retoma el cron.
+      await ensureOrderDte(payment.order.orderNumber);
       await sendOrderConfirmationEmail(result.email);
     }
     if (result.status === "manual_review") {
