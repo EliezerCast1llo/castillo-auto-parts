@@ -4,7 +4,7 @@
  */
 
 /** CAT-002 Tipo de documento. */
-export const TIPO_DTE = { FACTURA: "01", CCF: "03", NOTA_CREDITO: "05" } as const;
+export const TIPO_DTE = { FACTURA: "01", CCF: "03", NOTA_CREDITO: "05", RETORNO: "18" } as const;
 export type TipoDte = (typeof TIPO_DTE)[keyof typeof TIPO_DTE];
 
 /** Version del JSON Schema 2.0 por documento o evento (docs/dte/oficial/json-schemas). */
@@ -25,6 +25,9 @@ export const TIPO_CONTINGENCIA = {
   FALLA_ENERGIA_EMISOR: 4,
   OTRO: 5,
 } as const;
+
+/** CAT-007 Tipo de generacion del documento relacionado. */
+export const TIPO_GENERACION = { FISICO: 1, ELECTRONICO: 2 } as const;
 
 /** CAT-011 Tipo de item. */
 export const TIPO_ITEM = { BIENES: 1, SERVICIOS: 2, AMBOS: 3, OTROS_TRIBUTOS: 4 } as const;

@@ -11,6 +11,7 @@ export const DTE_EVENT_TYPES = [
   "contingency_lot_result",
   "void_requested",
   "void_result",
+  "reversal_deferred",
   "manual_retry",
   "delivered",
 ] as const;

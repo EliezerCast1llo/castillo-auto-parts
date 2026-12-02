@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("SENTRY_DSN", `https://${"a".repeat(32)}@o123.ingest.sentry.io/1`);
   mocks.transaction.mockImplementation(async (work) => work({}));
+  mocks.requireAdmin.mockResolvedValue({ role: "ADMIN" });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
@@ -39,4 +40,20 @@ it("unexpected infrastructure errors are still reported with their local code an
   expect(body).toContain(local.correlationId);
   expect(body).not.toContain("errorCode");
   expect(body).not.toContain("private@example.com");
+});
+it.each([
+  ["ADMIN", { fiscalAction: "INVALIDATION", fiscalReason: "Cliente canceló" }],
+  ["ACCOUNTING", { fiscalAction: "INVALIDATION", fiscalReason: "Cliente canceló" }],
+  // Los demas roles no deciden sobre el documento fiscal, envien lo que envien.
+  ["SUPPORT", { fiscalAction: "DEFER", fiscalReason: null }],
+  ["WAREHOUSE", { fiscalAction: "DEFER", fiscalReason: null }],
+] as const)("a %s user's fiscal decision reaches the order update as expected", async (role, expected) => {
+  mocks.requireAdmin.mockResolvedValue({ role });
+  mocks.update.mockResolvedValue({ fiscalInvoiceId: null });
+  const data = form();
+  data.set("status", "CANCELLED");
+  data.set("fiscalAction", "INVALIDATION");
+  data.set("fiscalReason", "Cliente canceló");
+  await expect(updateAdminOrderStatus(data)).rejects.toThrow("redirect:/admin/orders/fixture-order?estado=updated");
+  expect(mocks.update).toHaveBeenCalledWith({}, { orderNumber: "fixture-order", status: "CANCELLED", ...expected });
 });
