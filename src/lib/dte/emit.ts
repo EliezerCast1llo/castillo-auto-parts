@@ -3,6 +3,7 @@ import { Prisma, type FiscalProfile, type InvoiceStatus } from "@prisma/client";
 import { db } from "../db";
 import { logError, observeOperation } from "../logger";
 import { OperationalError } from "../operational-error";
+import { buildCcf } from "./builders/ccf";
 import { buildFactura, type FacturaLine } from "./builders/factura";
 import { DteBuildError, type DteEmisor } from "./builders/common";
 import { FORMA_PAGO, SCHEMA_VERSION, TIPO_DTE } from "./catalogs/codes";
@@ -81,7 +82,7 @@ async function event(tx: Prisma.TransactionClient | typeof db, invoiceId: string
 /** Crea el borrador con su correlativo y su JSON. Null si otra ejecucion lo creo primero. */
 async function createDraft(order: OrderForDte, profile: FiscalProfile) {
   const requested = order.fiscalData?.requestedDocumentType ?? TIPO_DTE.FACTURA;
-  if (requested !== TIPO_DTE.FACTURA) throw new DteBuildError("document type not supported yet");
+  if (requested !== TIPO_DTE.FACTURA && requested !== TIPO_DTE.CCF) throw new DteBuildError("document type not supported");
   const environment = environmentOf(profile);
   const emisor = emisorOf(profile);
   const fiscal = order.fiscalData;
@@ -93,22 +94,36 @@ async function createDraft(order: OrderForDte, profile: FiscalProfile) {
       const numeroControl = buildNumeroControl({ tipoDte: requested, establishmentCode: profile.establishmentCode, pointOfSaleCode: profile.pointOfSaleCode, correlative });
       const codigoGeneracion = newCodigoGeneracion();
       const receiverName = fiscal?.receiverName ?? (placeholder(order.customerName) ? null : order.customerName);
-      const payload = buildFactura({
+      const phone = fiscal?.phone ?? (placeholder(order.customerPhone) ? null : order.customerPhone);
+      const email = fiscal?.email ?? order.customerEmail;
+      const address = fiscal?.departamento && fiscal.municipio && fiscal.distrito && fiscal.addressLine
+        ? { departamento: fiscal.departamento, municipio: fiscal.municipio, distrito: fiscal.distrito, complemento: fiscal.addressLine }
+        : null;
+      const shared = {
         ambiente: ambienteOf(environment), numeroControl, codigoGeneracion, issuedAt: new Date(), emisor,
-        receptor: {
-          name: receiverName,
-          documentType: fiscal?.receiverDocumentType ?? null,
-          document: fiscal?.receiverDocument ?? null,
-          phone: fiscal?.phone ?? (placeholder(order.customerPhone) ? null : order.customerPhone),
-          email: fiscal?.email ?? order.customerEmail,
-          address: fiscal?.departamento && fiscal.municipio && fiscal.distrito && fiscal.addressLine
-            ? { departamento: fiscal.departamento, municipio: fiscal.municipio, distrito: fiscal.distrito, complemento: fiscal.addressLine }
-            : null,
-        },
         lines: facturaLines(order),
         totalCents: order.totalCents,
         payment: { code: CARD_PAYMENT_CODE, reference: order.payment?.externalPaymentId ?? order.orderNumber },
-      });
+      };
+      let payload: object;
+      if (requested === TIPO_DTE.CCF) {
+        // El checkout valida estos datos; si faltan, la orden no puede salir como credito fiscal.
+        if (!fiscal?.receiverDocument || !fiscal.receiverNrc || !receiverName || !fiscal.activityCode || !fiscal.activityDescription || !address) {
+          throw new DteBuildError("taxpayer data is incomplete for a CCF");
+        }
+        payload = buildCcf({
+          ...shared,
+          receptor: {
+            nit: fiscal.receiverDocument, nrc: fiscal.receiverNrc, name: receiverName,
+            activityCode: fiscal.activityCode, activityDescription: fiscal.activityDescription, address, phone, email,
+          },
+        });
+      } else {
+        payload = buildFactura({
+          ...shared,
+          receptor: { name: receiverName, documentType: fiscal?.receiverDocumentType ?? null, document: fiscal?.receiverDocument ?? null, phone, email, address },
+        });
+      }
       const invoice = await tx.invoiceDte.create({
         data: {
           orderId: order.id, kind: "SALE", status: "DRAFT", documentType: requested, schemaVersion: SCHEMA_VERSION[requested],
