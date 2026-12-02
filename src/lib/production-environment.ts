@@ -51,6 +51,15 @@ export function validateProductionEnvironment(environment: Environment = process
   }
 
   const isolatedE2E = isIsolatedE2EEnvironment(environment);
+  const dteMode = (value("DTE_MODE") || "manual").toLowerCase();
+  if (!["manual", "mock", "mh"].includes(dteMode)) {
+    errors.push("DTE_MODE: must be manual, mock or mh");
+  } else if (dteMode === "mock" && !isolatedE2E) {
+    errors.push("DTE_MODE: mock is forbidden in production");
+  } else if (dteMode === "mh") {
+    secret("DTE_CREDENTIALS_KEY");
+    url("DTE_FIRMADOR_URL", ["https:", "http:"]);
+  }
   if (!isolatedE2E) {
     url("NEXT_PUBLIC_SITE_URL", ["https:"]);
     url("NEXTAUTH_URL", ["https:"]);

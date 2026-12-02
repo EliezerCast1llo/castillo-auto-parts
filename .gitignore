@@ -40,3 +40,7 @@ blob-report/
 .impeccable/review/
 .impeccable/questions/
 .impeccable/mocks/
+
+# Certificado de firma electronica del emisor (DTE). Nunca en git.
+/volumes/
+*.crt
