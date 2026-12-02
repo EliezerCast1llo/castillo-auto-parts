@@ -24,7 +24,8 @@
     "deliveryMethod": "Método de entrega",
     "payment": "Pago",
     "card": "Tarjeta en línea",
-    "submit": "Confirmar y pagar"
+    "submit": "Confirmar y pagar",
+    "fiscalDocument": "Documento fiscal"
   },
   "empty": {
     "issuesTitle": "Ajusta tu carrito primero",
@@ -88,5 +89,28 @@
     "zoomIn": "Acercar mapa",
     "zoomOut": "Alejar mapa",
     "useMyLocation": "Usar mi ubicación"
+  },
+  "fiscal": {
+    "title": "Documento fiscal",
+    "invoice": "Factura",
+    "invoiceHint": "Para consumidor final. No necesitas dar ningún dato adicional.",
+    "taxCredit": "Crédito fiscal",
+    "taxCreditHint": "Para contribuyentes de IVA. Pide NIT, NRC y giro.",
+    "identityKind": "Documento en la factura",
+    "identityNone": "Sin documento",
+    "dui": "DUI",
+    "nit": "NIT",
+    "identityNumber": "Número de documento",
+    "identityOptional": "Es opcional: puedes comprar sin dar tu documento.",
+    "legalName": "Nombre o razón social",
+    "nrc": "NRC",
+    "activitySearch": "Buscar giro por nombre o código",
+    "activity": "Giro o actividad económica",
+    "selectActivity": "Selecciona el giro",
+    "district": "Distrito del domicilio fiscal",
+    "selectDistrict": "Selecciona el distrito",
+    "address": "Dirección fiscal",
+    "loading": "Cargando…",
+    "taxCreditNote": "Revisa estos datos: el comprobante se emite tal como los escribas."
   }
 }

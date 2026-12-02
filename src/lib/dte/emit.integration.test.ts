@@ -88,6 +88,36 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE emission", () => {
     });
   });
 
+  it("issues a Comprobante de Crédito Fiscal when the buyer asked for one", async () => {
+    const order = await paidOrder();
+    await db.orderFiscalData.create({
+      data: {
+        orderId: order.id, requestedDocumentType: "03", receiverName: "Taller El Rápido, S.A. de C.V.", receiverDocumentType: "36",
+        receiverDocument: "06141503901023", receiverNrc: "987654", activityCode: "45201",
+        activityDescription: "Reparación mecánica de vehículos automotores",
+        departamento: "06", municipio: "22", distrito: "17", addressLine: "Boulevard de prueba #10",
+      },
+    });
+    await ensureOrderDte(order.orderNumber);
+    const [invoice] = await sales(order.id);
+    expect(invoice).toMatchObject({ status: "ISSUED", documentType: "03", schemaVersion: 4, receiverName: "Taller El Rápido, S.A. de C.V.", receiverDocument: "06141503901023" });
+    expect(invoice.controlNumber).toMatch(/^DTE-03-M001P001-0{14}1$/);
+    expect(officialSchemaErrors("v4/fe-ccf-v4.json", invoice.payloads[0].payload)).toEqual([]);
+    expect(invoice.payloads[0].payload).toMatchObject({
+      receptor: { nit: "06141503901023", nrc: "987654", correo: "maria@example.com" },
+      resumen: { totalGravada: 26.09, tributos: [{ codigo: "20", valor: 3.39 }], totalPagar: 29.48 },
+    });
+  });
+
+  it("does not downgrade an incomplete crédito fiscal to a Factura", async () => {
+    const order = await paidOrder();
+    await db.orderFiscalData.create({ data: { orderId: order.id, requestedDocumentType: "03", receiverName: "Sin datos" } });
+    await expect(ensureOrderDte(order.orderNumber)).resolves.toBeUndefined();
+    expect(await sales(order.id)).toHaveLength(0);
+    expect(await db.dteSequence.findUnique({ where: { documentType_establishmentCode_pointOfSaleCode: { documentType: "03", establishmentCode: "M001", pointOfSaleCode: "P001" } } }))
+      .toMatchObject({ nextValue: 2 });
+  });
+
   it("is idempotent, also under concurrent calls", async () => {
     const order = await paidOrder();
     await Promise.all(Array.from({ length: 6 }, () => ensureOrderDte(order.orderNumber)));
