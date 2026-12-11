@@ -41,6 +41,14 @@ export type InvalidacionInput = {
 
 const DOCUMENT_TYPES: ReadonlySet<string> = new Set(Object.values(TIPO_DOCUMENTO_IDENTIFICACION));
 
+/**
+ * Documentos cuya invalidacion puede llevar la fecha del dia (hasta 3 meses despues): Factura,
+ * Factura de Exportacion y Factura de Sujeto Excluido. Para los demas (CCF, notas, retorno),
+ * la "Fecha del Evento" debe ser la misma fecha de generacion del documento a invalidar
+ * (Manual Funcional v2.0, seccion VII, plazos en relacion a la "Fecha de Generacion").
+ */
+const EVENT_DATE_IS_TODAY: ReadonlySet<string> = new Set(["01", "11", "14"]);
+
 function person(input: EventPerson, role: string) {
   const name = clip(input.name, 100);
   const number = clip(input.documentNumber, 20);
@@ -67,7 +75,9 @@ export function buildInvalidacion(input: InvalidacionInput) {
 
   const receptor = target.receptor;
   const numDocumento = clip(receptor?.documentNumber, 20);
-  const { fecEmi, horEmi } = formatSvDateTime(input.issuedAt);
+  const today = formatSvDateTime(input.issuedAt);
+  const fecEmi = EVENT_DATE_IS_TODAY.has(target.tipoDte) ? today.fecEmi : target.fecEmi;
+  const horEmi = today.horEmi;
   return {
     identificacion: {
       version: SCHEMA_VERSION.INVALIDACION,

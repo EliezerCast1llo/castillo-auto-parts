@@ -63,6 +63,15 @@ describe("buildInvalidacion", () => {
     expect(document.emisor).toMatchObject({ codEstableMH: "M001", codPuntoVentaMH: "P001" });
   });
 
+  it("dates the event with the document's own date for CCF, notes and returns, and with today for a Factura", () => {
+    const sameDay = (tipoDte: string) => buildInvalidacion(input({ target: { ...input().target, tipoDte, fecEmi: "2026-12-02" } })).identificacion.fecEmi;
+    expect(sameDay("01")).toBe("2026-12-10");
+    for (const tipoDte of ["03", "05", "06", "04"]) expect(sameDay(tipoDte)).toBe("2026-12-02");
+    const ccf = buildInvalidacion(input({ target: { ...input().target, tipoDte: "03", fecEmi: "2026-12-02" } }));
+    expect(ccf.documento.fecEmi).toBe("2026-12-02");
+    expect(officialSchemaErrors("v3/invalidacion-schema-v3.json", ccf)).toEqual([]);
+  });
+
   it.each([
     ["no seal", { target: { ...input().target, selloRecibido: "" } }],
     ["no reason", { reason: "  " }],

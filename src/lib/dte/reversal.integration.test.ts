@@ -171,6 +171,19 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE reversals", () => {
     expect(await invoice(sale.id)).toMatchObject({ status: "ISSUED" });
   });
 
+  it("invalidates a CCF from a previous day with the CCF's own date as the event date", async () => {
+    const { sale } = await soldOrder("ccf");
+    const original = await db.dtePayload.findFirstOrThrow({ where: { invoiceId: sale.id, kind: "ORIGINAL" } });
+    const ccfDate = (original.payload as { identificacion: { fecEmi: string } }).identificacion.fecEmi;
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    const id = await db.$transaction((tx) => createReversalDraft(tx, { saleId: sale.id, action: "INVALIDATION", now: tomorrow }));
+    await resumeDte(id);
+    const invalidation = await db.invoiceDte.findUniqueOrThrow({ where: { id }, include: { payloads: true } });
+    expect(invalidation.status).toBe("ISSUED");
+    expect(invalidation.payloads[0].payload).toMatchObject({ identificacion: { fecEmi: ccfDate }, documento: { tipoDte: "03", fecEmi: ccfDate } });
+    expect(officialSchemaErrors("v3/invalidacion-schema-v3.json", invalidation.payloads[0].payload)).toEqual([]);
+  });
+
   it("makes cancelling an order with a sealed document a fiscal decision", async () => {
     const { order, sale } = await soldOrder();
     await expect(setStatus(order.orderNumber, "CANCELLED")).rejects.toMatchObject({ code: "fiscal_action_required" });
