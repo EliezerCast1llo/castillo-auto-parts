@@ -72,7 +72,7 @@ export default async function AdminOrderDetailPage({
       },
       invoices: {
         orderBy: { createdAt: "asc" },
-        select: { id: true, kind: true, status: true, documentType: true, controlNumber: true, generationCode: true, receptionSeal: true, errorMessage: true },
+        select: { id: true, kind: true, status: true, documentType: true, controlNumber: true, generationCode: true, receptionSeal: true, errorMessage: true, deliveredAt: true },
       },
       shipment: true,
     },
@@ -251,6 +251,15 @@ export default async function AdminOrderDetailPage({
                       <p className="mt-1 break-all text-xs text-muted-foreground">{invoice.controlNumber ?? invoice.generationCode ?? "Sin número"}</p>
                       {invoice.receptionSeal ? <p className="mt-1 break-all text-xs text-muted-foreground">Sello: {invoice.receptionSeal}</p> : null}
                       {invoice.status === "REJECTED" && invoice.errorMessage ? <p className="mt-1 text-xs text-red-700">{invoice.errorMessage}</p> : null}
+                      {invoice.receptionSeal && (invoice.kind === "SALE" || invoice.kind === "CREDIT_NOTE") ? (
+                        <p className="mt-2 flex flex-wrap gap-3 text-xs">
+                          <a className="font-semibold text-primary underline" href={`/api/dte/${invoice.id}/pdf`}>PDF</a>
+                          <a className="font-semibold text-primary underline" href={`/api/dte/${invoice.id}/json`}>JSON</a>
+                          <span className="text-muted-foreground">
+                            {invoice.deliveredAt ? `Enviado al cliente el ${formatDateTime(invoice.deliveredAt, defaultLocale)}` : "Aún no enviado al cliente"}
+                          </span>
+                        </p>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

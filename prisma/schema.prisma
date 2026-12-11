@@ -451,6 +451,12 @@ model InvoiceDte {
   mhResponse         Json?
   contingencyBatchId String?
   contingencyBatch   DteContingencyBatch? @relation(fields: [contingencyBatchId], references: [id])
+  /// Correo al receptor con el PDF y el JSON. Null: aun no se le entrego.
+  deliveredAt        DateTime?
+  /// Aviso al receptor de que el documento fue invalidado.
+  voidNoticeSentAt   DateTime?
+  /// Toma exclusiva mientras se envia un correo de este documento.
+  deliveryLease      DateTime?
   payloads           DtePayload[]
   events             DteEvent[]
   createdAt          DateTime             @default(now())
@@ -460,6 +466,7 @@ model InvoiceDte {
   @@index([status, attemptedAt])
   @@index([relatedInvoiceId])
   @@index([contingencyBatchId])
+  @@index([status, deliveredAt], map: "InvoiceDte_delivery_pending_idx")
 }
 
 /// El JSON exacto que se firmo y su JWS. Ambos son de escritura unica: reintentar
