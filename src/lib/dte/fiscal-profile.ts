@@ -135,6 +135,7 @@ export async function saveFiscalProfile(tx: Prisma.TransactionClient, input: Fis
     certificateExpiresAt: input.certificateExpiresAt ? new Date(`${input.certificateExpiresAt}T00:00:00${SV_OFFSET}`) : null,
     eventResponsibleName: input.eventResponsibleName, eventResponsibleDocType: input.eventResponsibleDocType || null,
     eventResponsibleDocNumber: input.eventResponsibleDocNumber, encryptedCredentials, encryptedCertificate,
+    ...(input.apiPassword ? { apiPasswordChangedAt: new Date() } : {}),
   } satisfies Omit<Prisma.FiscalProfileUncheckedCreateInput, "id">;
 
   const saved = await tx.fiscalProfile.upsert({

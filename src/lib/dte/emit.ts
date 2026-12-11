@@ -1,7 +1,8 @@
 import "server-only";
-import { Prisma, type DteKind, type FiscalProfile, type InvoiceStatus } from "@prisma/client";
+import { Prisma, type DteKind, type DtePayloadKind, type FiscalProfile, type InvoiceStatus } from "@prisma/client";
 import { db } from "../db";
 import { logError, observeOperation } from "../logger";
+import { queueDteAlert } from "./alerts";
 import { OperationalError } from "../operational-error";
 import { buildCcf } from "./builders/ccf";
 import { buildFactura, type FacturaLine } from "./builders/factura";
@@ -22,7 +23,7 @@ import type { DteReceptionResult } from "./transmit";
  *
  * `ensureOrderDte` es idempotente y nunca lanza: corre despues de confirmar el pago y un
  * fallo fiscal no puede afectar la respuesta al proveedor de pagos ni el estado de la orden.
- * Lo que quede a medias lo retoma `runDteMaintenance` desde el cron.
+ * Lo que quede a medias lo retoma `runDteMaintenance` (maintenance.ts) desde el cron.
  *
  * Garantias:
  * - Una sola venta viva por orden (indice parcial en la base).
@@ -32,9 +33,9 @@ import type { DteReceptionResult } from "./transmit";
  */
 
 /** Tiempo tras el cual un intento sin terminar se considera abandonado y puede retomarse. */
-const LEASE_MS = 2 * 60_000;
-const IN_FLIGHT: InvoiceStatus[] = ["DRAFT", "SIGNING", "TRANSMITTING"];
-const PAID_ORDER_STATUSES = ["PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED"] as const;
+export const LEASE_MS = 2 * 60_000;
+export const IN_FLIGHT: InvoiceStatus[] = ["DRAFT", "SIGNING", "TRANSMITTING"];
+export const PAID_ORDER_STATUSES = ["PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED"] as const;
 
 /**
  * Wompi no distingue debito de credito en lo que guardamos: se declara tarjeta de credito.
@@ -158,48 +159,92 @@ async function claim(invoiceId: string) {
   return taken.count === 1;
 }
 
-function verdictJson(result: DteReceptionResult): Prisma.InputJsonValue {
+function verdictJson(result: DteReceptionResult, via: DtePayloadKind): Prisma.InputJsonValue {
   return {
     outcome: result.outcome, estado: result.estado ?? null, codigoMsg: result.codigoMsg ?? null,
     descripcionMsg: result.descripcionMsg ?? null, observaciones: result.observaciones ?? [],
     fhProcesamiento: result.fhProcesamiento ?? null, attempts: result.attempts,
+    // Cual de los dos JSON firmados sello Hacienda: el normal o su variante de contingencia.
+    via,
   };
 }
 
-type Settled = { id: string; kind: DteKind; relatedInvoiceId: string | null };
+export type SettleInput = { id: string; kind: DteKind; relatedInvoiceId: string | null };
+export type SettleSource = "transmit_result" | "reconcile_consulta" | "contingency_lot_result";
 
-async function settle(invoice: Settled, result: DteReceptionResult, source: "transmit_result" | "reconcile_consulta") {
+/**
+ * Registra el veredicto de Hacienda. Solo cambia un documento que siga en uno de los estados
+ * `from`: un sello ya registrado nunca se pisa. Devuelve true si el documento quedo sellado
+ * por esta llamada.
+ */
+export async function settleDte(
+  invoice: SettleInput, result: DteReceptionResult, source: SettleSource,
+  options: { from?: InvoiceStatus[]; via?: DtePayloadKind } = {},
+): Promise<boolean> {
+  const from = options.from ?? IN_FLIGHT;
+  const via = options.via ?? "ORIGINAL";
   const sealed = result.outcome === "processed" || result.outcome === "processed_with_observations";
-  await db.$transaction(async (tx) => {
-    // Solo un documento en vuelo cambia de estado: un sello ya registrado no se pisa.
+  return db.$transaction(async (tx) => {
     const updated = await tx.invoiceDte.updateMany({
-      where: { id: invoice.id, status: { in: IN_FLIGHT } },
+      where: { id: invoice.id, status: { in: from } },
       data: sealed
         ? {
             status: result.outcome === "processed" ? "ISSUED" : "ISSUED_WITH_OBSERVATIONS",
             receptionSeal: result.selloRecibido ?? null,
             issuedAt: parseMhDateTime(result.fhProcesamiento) ?? new Date(),
-            mhResponse: verdictJson(result), errorMessage: null, lastErrorCode: null,
+            mhResponse: verdictJson(result, via), errorMessage: null, lastErrorCode: null,
           }
         : result.outcome === "rejected"
-          ? { status: "REJECTED", mhResponse: verdictJson(result), errorMessage: (result.descripcionMsg ?? "RECHAZADO").slice(0, 500), lastErrorCode: "PROVIDER_REJECTED" }
+          ? { status: "REJECTED", mhResponse: verdictJson(result, via), errorMessage: (result.descripcionMsg ?? "RECHAZADO").slice(0, 500), lastErrorCode: "PROVIDER_REJECTED" }
           // Sin respuesta: queda en vuelo para que el cron consulte y reintente.
-          : { status: "TRANSMITTING", mhResponse: verdictJson(result), lastErrorCode: "PROVIDER_UNAVAILABLE" },
+          : { status: "TRANSMITTING", mhResponse: verdictJson(result, via), lastErrorCode: "PROVIDER_UNAVAILABLE" },
     });
-    if (!updated.count) return;
-    await dteEvent(tx, invoice.id, source, verdictJson(result));
-    if (invoice.kind !== "INVALIDATION" || !invoice.relatedInvoiceId || result.outcome === "unreachable") return;
+    if (!updated.count) return false;
+    await dteEvent(tx, invoice.id, source, verdictJson(result, via));
+    if (result.outcome === "rejected") {
+      const row = await tx.invoiceDte.findUnique({ where: { id: invoice.id }, select: { order: { select: { orderNumber: true } } } });
+      await queueDteAlert(tx, {
+        id: `rejected:${invoice.id}`, code: "DTE_REJECTED", orderNumber: row?.order.orderNumber ?? null,
+        detail: `${invoice.kind}: ${result.codigoMsg ?? ""} ${result.descripcionMsg ?? ""}`.trim(),
+      });
+    }
+    if (invoice.kind !== "INVALIDATION" || !invoice.relatedInvoiceId || result.outcome === "unreachable") return sealed;
     // La invalidacion decide la suerte del documento original: sellada lo anula; rechazada
     // lo deja como estaba, porque para Hacienda conserva su validez.
     const target = await tx.invoiceDte.findUnique({ where: { id: invoice.relatedInvoiceId }, select: { status: true, statusBeforeVoid: true } });
-    if (target?.status !== "VOID_PENDING") return;
+    if (target?.status !== "VOID_PENDING") return sealed;
     await tx.invoiceDte.update({
       where: { id: invoice.relatedInvoiceId },
       data: sealed ? { status: "VOIDED" } : { status: target.statusBeforeVoid ?? "ISSUED", statusBeforeVoid: null },
     });
     await dteEvent(tx, invoice.relatedInvoiceId, "void_result", { outcome: result.outcome, invalidationId: invoice.id });
+    return sealed;
   });
-  return sealed;
+}
+
+/**
+ * Un rechazo sobre un documento que ya se habia enviado antes puede ser solo "duplicado": el
+ * primer envio si llego y Hacienda lo sello. Antes de darlo por rechazado se consulta; el
+ * sello, si existe, manda.
+ */
+export async function sealBehindRejection(
+  gateway: DteGateway, target: Parameters<DteGateway["consult"]>[0], result: DteReceptionResult,
+): Promise<DteReceptionResult | null> {
+  if (result.outcome !== "rejected") return null;
+  const known = await gateway.consult(target);
+  return known?.selloRecibido ? known : null;
+}
+
+/** Credenciales y destino de las llamadas a Hacienda para el perfil vigente. */
+export function dteAccess(profile: FiscalProfile) {
+  const environment = environmentOf(profile);
+  const credentials = unsealDteCredentials(profile.encryptedCredentials);
+  const nit = profile.nit.replace(/\D/g, "");
+  return {
+    environment, nit, certPassword: credentials.certPassword,
+    certificate: profile.encryptedCertificate ? unsealDteCertificate(profile.encryptedCertificate) : null,
+    auth: { environment, nit, apiPassword: credentials.apiPassword, revision: profile.credentialRevision },
+  };
 }
 
 async function work(invoiceId: string, profile: FiscalProfile, gateway: DteGateway) {
@@ -212,17 +257,13 @@ async function work(invoiceId: string, profile: FiscalProfile, gateway: DteGatew
   const environment = environmentOf(profile);
   if (invoice.environment !== ambienteOf(environment)) throw dteError();
 
-  const credentials = unsealDteCredentials(profile.encryptedCredentials);
-  const auth = { environment, nit: profile.nit.replace(/\D/g, ""), apiPassword: credentials.apiPassword, revision: profile.credentialRevision };
-  
+  const { auth, certPassword, certificate } = dteAccess(profile);
+
   let documento = payload.signedDocument;
   if (!documento) {
     await db.invoiceDte.update({ where: { id: invoiceId }, data: { status: "SIGNING" } });
     try {
-      documento = await gateway.sign({
-        nit: auth.nit, certPassword: credentials.certPassword, dteJson: payload.payload as Record<string, unknown>,
-        certificate: profile.encryptedCertificate ? unsealDteCertificate(profile.encryptedCertificate) : null,
-      });
+      documento = await gateway.sign({ nit: auth.nit, certPassword, certificate, dteJson: payload.payload as Record<string, unknown> });
     } catch (error) {
       await dteEvent(db, invoiceId, "sign_failed", { code: error instanceof OperationalError ? error.code : "INTERNAL_ERROR" });
       throw error;
@@ -236,7 +277,7 @@ async function work(invoiceId: string, profile: FiscalProfile, gateway: DteGatew
   await db.invoiceDte.update({ where: { id: invoiceId }, data: { status: "TRANSMITTING" } });
   if (invoice.kind === "INVALIDATION") {
     // El evento se reenvia tal cual, con su mismo codigo: Hacienda no ofrece consulta de eventos.
-    await settle(invoice, await gateway.invalidate({ environment, token, version: invoice.schemaVersion, documento }), "transmit_result");
+    await settleDte(invoice, await gateway.invalidate({ environment, token, version: invoice.schemaVersion, documento }), "transmit_result");
     return;
   }
   // Factura, CCF, nota de credito y Evento de Retorno (CAT-002 codigo 18) entran por recepcion.
@@ -244,13 +285,16 @@ async function work(invoiceId: string, profile: FiscalProfile, gateway: DteGatew
   if (alreadySent) {
     // Un intento anterior pudo haber llegado: preguntar antes de volver a enviar.
     const known = await gateway.consult({ ...target, token });
-    if (known?.selloRecibido) { await settle(invoice, known, "reconcile_consulta"); return; }
+    if (known?.selloRecibido) { await settleDte(invoice, known, "reconcile_consulta"); return; }
   }
   const result = await gateway.transmit({
     ...target, token, version: invoice.schemaVersion, documento,
     refreshToken: () => gateway.token({ ...auth, forceRefresh: true }),
   });
-  await settle(invoice, result, "transmit_result");
+  // Reenviado al menos una vez: un rechazo puede esconder el sello del primer envio.
+  const late = alreadySent || result.attempts > 1 ? await sealBehindRejection(gateway, { ...target, token }, result) : null;
+  if (late) await settleDte(invoice, late, "reconcile_consulta");
+  else await settleDte(invoice, result, "transmit_result");
 }
 
 async function fail(invoiceId: string | null, error: unknown) {
@@ -298,37 +342,5 @@ export async function resumeDte(invoiceId: string): Promise<void> {
     });
   } catch (error) {
     try { await fail(invoiceId, error); } catch { /* Nunca hacia quien llama. */ }
-  }
-}
-
-/**
- * Barrido del cron: retoma documentos en vuelo cuyo intento caduco y ordenes pagadas que
- * quedaron sin documento (por ejemplo, si el proceso murio justo despues del pago).
- */
-export async function runDteMaintenance(limit = 5): Promise<void> {
-  try {
-    if (dteMode() === "manual") return;
-    const profile = await db.fiscalProfile.findUnique({ where: { id: "default" }, select: { issueOrdersPaidFrom: true } });
-    const stale = new Date(Date.now() - LEASE_MS);
-    const pending = await db.invoiceDte.findMany({
-      where: { status: { in: IN_FLIGHT }, OR: [{ attemptedAt: null }, { attemptedAt: { lt: stale } }] },
-      select: { id: true, kind: true, order: { select: { orderNumber: true } } }, orderBy: { attemptedAt: "asc" }, take: limit,
-    });
-    // Una reversion pendiente se termina aunque la emision de ventas este detenida.
-    for (const row of pending) if (row.kind !== "SALE") await resumeDte(row.id);
-    if (!profile?.issueOrdersPaidFrom) return;
-    const missing = await db.order.findMany({
-      where: {
-        status: { in: [...PAID_ORDER_STATUSES] }, payment: { status: "PAID" }, paidAt: { gte: profile.issueOrdersPaidFrom, lt: stale },
-        invoices: { none: { kind: "SALE" } },
-      },
-      select: { orderNumber: true }, orderBy: { paidAt: "asc" }, take: limit,
-    });
-    const sales = pending.filter((row) => row.kind === "SALE").map((row) => row.order.orderNumber);
-    for (const orderNumber of new Set([...sales, ...missing.map((row) => row.orderNumber)])) {
-      await ensureOrderDte(orderNumber);
-    }
-  } catch (error) {
-    await logError({ context: "dte_reconcile", outcome: "failed" }, error);
   }
 }

@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { db } from "../db";
 import { officialSchemaErrors } from "./builders/official-schema";
 import { sealDteCredentials } from "./credentials";
-import { ensureOrderDte, runDteMaintenance } from "./emit";
+import { ensureOrderDte } from "./emit";
+import { runDteMaintenance } from "./maintenance";
 import { mockDteGateway, resetMockDte } from "./mock";
 
 const f = vi.hoisted(() => {
@@ -216,6 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE emission", () => {
       await runDteMaintenance(50);
     }
     expect(logins).toHaveBeenCalledTimes(1);
+    expect(await db.dteAlert.count({ where: { code: "AUTH_REJECTED" } })).toBe(1);
     expect(await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } })).toMatchObject({ authRejectedRevision: profile.credentialRevision, authRejectedAt: expect.any(Date) });
     // Firmados y esperando: nada se perdio.
     for (const order of [first, second]) {
