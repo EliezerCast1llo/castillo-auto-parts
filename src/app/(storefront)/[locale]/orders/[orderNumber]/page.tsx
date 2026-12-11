@@ -43,6 +43,12 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
       items: true,
       payment: true,
       shipment: true,
+      // Documentos fiscales sellados que el cliente puede descargar.
+      invoices: {
+        where: { kind: { in: ["SALE", "CREDIT_NOTE"] }, status: { in: ["ISSUED", "ISSUED_WITH_OBSERVATIONS", "VOID_PENDING", "VOIDED"] }, receptionSeal: { not: null } },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, kind: true, status: true, documentType: true, controlNumber: true },
+      },
     },
   });
 
@@ -129,6 +135,30 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
                 <InfoItem label={t("detail.customer")} value={order.customerName} />
               </div>
             </div>
+
+            {order.invoices.length > 0 ? (
+              <div className="rounded-md border border-border bg-card p-5">
+                <h2 className="text-lg font-bold text-primary">{t("fiscal.title")}</h2>
+                <ul className="mt-4 space-y-3 text-sm">
+                  {order.invoices.map((invoice) => {
+                    const query = accessToken ? `?token=${encodeURIComponent(accessToken)}` : "";
+                    return (
+                      <li className="flex flex-wrap items-center justify-between gap-3" key={invoice.id}>
+                        <span>
+                          <span className="font-semibold">{t(`fiscal.type.${invoice.documentType === "03" ? "ccf" : invoice.documentType === "05" ? "creditNote" : "invoice"}`)}</span>
+                          <span className="block break-all text-xs text-muted-foreground">{invoice.controlNumber}</span>
+                          {invoice.status === "VOIDED" ? <span className="block text-xs font-semibold text-danger">{t("fiscal.voided")}</span> : null}
+                        </span>
+                        <span className="flex gap-3">
+                          <a className="font-bold underline" href={`/api/dte/${invoice.id}/pdf${query}`}>{t("fiscal.pdf")}</a>
+                          <a className="font-bold underline" href={`/api/dte/${invoice.id}/json${query}`}>{t("fiscal.json")}</a>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
           </div>
 
           <aside className="h-fit rounded-md border border-border bg-card p-5 shadow-ca-card">

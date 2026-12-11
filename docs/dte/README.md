@@ -5,8 +5,8 @@ Crédito Fiscal (03), invalidación, Nota de Crédito (05), Evento de Retorno, c
 avisos a operaciones construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
 todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: versión legible (PDF), entrega por correo y el resto de pantallas de
-administración (cola de rechazados, reintentos).
+Falta: pantallas de administración de DTE (cola de rechazados, reemisión, reintentos) y la
+herramienta para las pruebas mínimas de Hacienda.
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
 (Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
@@ -302,6 +302,42 @@ cliente: número de orden, código y mensaje de Hacienda.
 | `CONTINGENCY_OVERDUE` | Evento sin sello tras 12 h o lote sin resolver tras 48 h. |
 | `CERTIFICATE_EXPIRING` | Certificado a 30 y 7 días de vencer, y vencido. |
 | `API_PASSWORD_EXPIRING` | Contraseña de la API a 14 y 3 días de sus 90, y vencida. Cuenta desde que se guarda en el perfil fiscal (`apiPasswordChangedAt`). |
+
+## Entrega al receptor
+
+Manual Tecnológico v2.0, secciones 5 y 6.5: el receptor recibe la representación gráfica (PDF
+con QR de consulta pública) y el archivo JSON con la estructura de datos, la firma electrónica
+(`firmaElectronica`) y el sello de recepción (`selloRecibido`).
+
+- PDF (`src/lib/dte/pdf.tsx`, `@react-pdf/renderer` y `qrcode`) y JSON
+  (`src/lib/dte/representation.ts`) salen del JSON que Hacienda selló: el normal o su variante
+  de contingencia. Nada sale de la orden de hoy.
+- **No se almacenan aparte.** El documento firmado y el sello viven en la base, de escritura
+  única y con sus respaldos; el PDF y el JSON se regeneran iguales cuando se piden. Por eso no
+  hace falta un bucket privado.
+- El QR apunta a
+  `https://admin.factura.gob.sv/consultaPublica?ambiente=…&codGen=…&fechaEmi=…`.
+- En ambiente de pruebas el PDF lleva "SIN VALIDEZ FISCAL" y el asunto del correo, `[PRUEBAS]`.
+  Un documento invalidado lleva "ANULADO".
+
+Correo (`src/lib/dte/delivery.ts`): lo envía el cron, no el pago, para no alargar la respuesta
+al proveedor de pagos.
+
+- Un correo por documento sellado (Factura, CCF, nota de crédito) con PDF y JSON adjuntos
+  (`deliveredAt`). Si después se invalida, otro con el PDF anulado (`voidNoticeSentAt`).
+- Destinatario: el correo del receptor en el documento; si no hay, el de la orden.
+- Toma exclusiva por documento y llave de idempotencia del proveedor: no se envía dos veces.
+  Un fallo se reintenta en la siguiente pasada y queda en `EmailLog` y en la bitácora.
+- Solo lo emitido desde la fecha de arranque del perfil fiscal.
+
+Descarga: `/api/dte/{id}/pdf` y `/api/dte/{id}/json`. La puede usar quien puede ver la orden:
+
+- el personal que ve pedidos en el panel;
+- el cliente con sesión dueño de la orden;
+- quien tiene el enlace de la orden con su token (compras como invitado).
+
+A cualquier otro se le responde 404. Los enlaces están en la página de la orden del cliente y en
+el panel.
 
 ## Modelo de datos
 

@@ -101,5 +101,16 @@
     "viewProducts": "Ver productos",
     "compatible": "Compatible: {vehicle}"
   },
-  "supportMessage": "Hola, necesito ayuda con mi pedido {orderNumber}."
+  "supportMessage": "Hola, necesito ayuda con mi pedido {orderNumber}.",
+  "fiscal": {
+    "title": "Documento fiscal",
+    "type": {
+      "invoice": "Factura electrónica",
+      "ccf": "Comprobante de Crédito Fiscal",
+      "creditNote": "Nota de crédito"
+    },
+    "voided": "Invalidado",
+    "pdf": "Descargar PDF",
+    "json": "Descargar JSON"
+  }
 }

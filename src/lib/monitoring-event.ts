@@ -7,7 +7,7 @@ export const MONITORING_OPERATIONS = [
   "admin-action", "admin-settings-action", "sendPasswordResetEmail", "catalog-data-source",
   "createGuestCheckoutFromCart", "clearGuestCartAfterPendingOrder", "createStockAlertRequest",
   "paymentWebhookRejected", "paidOrderRequiresManualReview", "logFailedEmail", "sendOrderConfirmationEmail",
-  "rate_limit_provider", "shipping_rates", "dte_issue", "dte_reconcile",
+  "rate_limit_provider", "shipping_rates", "dte_issue", "dte_reconcile", "dte_delivery",
 ] as const;
 const outcomes = ["started", "completed", "failed", "rejected", "manual_review", "invalid_signature", "invalid", "not_found", "processed", "duplicate", "already_processed", "client_error", "client_rejection", "client_boundary", "pending_overdue"];
 export type MonitoringOperation = typeof MONITORING_OPERATIONS[number];
