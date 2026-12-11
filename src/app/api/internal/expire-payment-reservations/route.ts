@@ -1,4 +1,5 @@
 import { runBoxfulMaintenance } from "@/lib/boxful/alerts";
+import { runDteMaintenance } from "@/lib/dte/emit";
 import { checkPendingPaymentBacklog } from "@/lib/pending-payment-monitoring";
 import { logError, logInfo, observeOperation } from "@/lib/logger";
 import { timingSafeEqual } from "node:crypto";
@@ -33,6 +34,7 @@ async function expireReservations(request: Request) {
     const released = await expirePaymentReservations();
     const purgedTwoFactorChallenges = await purgeTwoFactorChallenges();
     if (process.env.SHIPPING_PROVIDER === "boxful") after(runBoxfulMaintenance);
+    if ((process.env.DTE_MODE || "manual").trim().toLowerCase() !== "manual") after(() => runDteMaintenance());
     await logInfo({ context: "reservation_cron", outcome: "completed" });
     return NextResponse.json(
       { ok: true, purgedTwoFactorChallenges, released },

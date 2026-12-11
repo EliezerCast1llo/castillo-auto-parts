@@ -1,0 +1,186 @@
+# Facturación electrónica (DTE)
+
+Fecha: 2026-12-02. Estado: cimientos y emisión de Factura (01) construidos y probados contra el
+simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda todavía: la sociedad
+aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
+
+Falta: checkout con datos fiscales y CCF, invalidación, nota de crédito y retorno,
+contingencia, versión legible (PDF), entrega por correo y pantallas de administración.
+
+Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
+(Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
+`src/lib/dte/`.
+
+## Fuente de verdad
+
+La documentación oficial manda sobre este documento y sobre cualquier blog. Está descrita en
+[`oficial/README.md`](oficial/README.md); los JSON Schemas y el libro de catálogos están en el
+repo y las pruebas los leen.
+
+Vigente: **Normativa de Cumplimiento de los DTE versión 2.0** (25 de mayo de 2026). Los gestores
+propios pudieron seguir en la versión 1.2 hasta el 1 de diciembre de 2026 según el aviso de
+Hacienda que reproducen los proveedores; el texto de la normativa no fija la fecha. Aquí se
+construye solo contra 2.0.
+
+| Documento o evento | Esquema | Versión |
+|---|---|---|
+| Factura (01) | `v2/fe-f-v2.json` | 2 |
+| Comprobante de Crédito Fiscal (03) | `v4/fe-ccf-v4.json` | 4 |
+| Nota de Crédito (05) | `v4/fe-nc-v4.json` | 4 |
+| Invalidación | `v3/invalidacion-schema-v3.json` | 3 |
+| Contingencia | `v4/contingencia-schema-v4.json` | 4 |
+| Retorno | `v1/fe-eret-v1.json` | 1 |
+
+## Lo que Hacienda exige (verificado en los manuales oficiales)
+
+Manual Tecnológico para la Integración del Sistema de Transmisión v2.0:
+
+- Hosts: pruebas `https://apitest.dtes.mh.gob.sv`, producción `https://api.dtes.mh.gob.sv`.
+  Rutas **sin barra final**. Toda llamada lleva `User-Agent`.
+- Autenticación: `POST /seguridad/auth`, formulario `user` (NIT) y `pwd`. El token dura 24 h en
+  producción y 48 h en pruebas. La contraseña tiene de 13 a 25 caracteres, **no vence** y se
+  cambia desde la consola de Hacienda. Más de tres errores bloquean al usuario.
+- Recepción: `POST /fesv/recepciondte`. Sin respuesta en 8 s, primero consultar
+  (`POST /fesv/recepcion/consultadte`) y solo si no llegó, reenviar; máximo dos reenvíos y
+  después contingencia.
+- Invalidación: `POST /fesv/anulardte`. Contingencia: `POST /fesv/contingencia`. Lotes:
+  `POST /fesv/recepcionlote` (hasta 100 DTE) y `GET /fesv/recepcion/consultadtelote/{codigoLote}`.
+- QR de la versión legible:
+  `https://admin.factura.gob.sv/consultaPublica?ambiente={00|01}&codGen={código}&fechaEmi={AAAA-MM-DD}`.
+- Al receptor se le entrega la representación gráfica **y** el archivo JSON, que lleva la
+  estructura de datos más `firmaElectronica` y `selloRecibido`.
+- La infraestructura del emisor debe operar en jurisdicciones con tratado de extradición y
+  asistencia legal mutua con El Salvador (sección 6.4). Confirmar la región de Railway antes
+  de producción.
+
+Manual Funcional del Sistema de Transmisión v2.0:
+
+- Número de control: `DTE-01-M001P001-000000000000001`. Establecimiento `M`, `S`, `B` o `P` más
+  tres números; punto de venta `P` más tres números; correlativo de 15 dígitos, secuencial,
+  sin repetirse en un año calendario.
+- Redondeo: 8 decimales por ítem, 2 en el resumen, holgura de un centavo.
+- Invalidación: Factura hasta tres meses desde el sello; CCF, notas y eventos hasta el décimo
+  día hábil del mes siguiente al período del sello.
+- Pruebas mínimas para acreditar el gestor (sección XXIV):
+
+  | Tipo | Pruebas exitosas |
+  |---|---|
+  | Factura | 90 |
+  | Comprobante de Crédito Fiscal | 75 |
+  | Nota de Crédito | 50 |
+  | Evento de Invalidación | 5 |
+  | Evento de Contingencia | 5 |
+  | Evento de Retorno | 5 |
+
+Aviso de la DGII del 5 de septiembre de 2024: en ventas a consumidor final menores a
+USD 25,000 está **prohibido exigir** documento de identidad o correo. El checkout los ofrece,
+nunca los pide como condición.
+
+## Pendiente de confirmar
+
+- A qué ruta se transmite el Evento de Retorno: el Manual Tecnológico no la lista.
+- Cómo asigna Hacienda los códigos de establecimiento y punto de venta.
+- Con el contador: tratamiento fiscal del envío (hoy IVA incluido, regla provisional).
+
+## Configuración
+
+| Variable | Uso |
+|---|---|
+| `DTE_MODE` | `manual` (no emite), `mock` (simulado; prohibido en producción), `mh` (real). |
+| `DTE_FIRMADOR_URL` | Solo si se firma con el contenedor oficial en vez de en proceso. HTTPS, red privada de Railway, o `localhost` fuera de producción. |
+| `DTE_CREDENTIALS_KEY` | Sella la contraseña de la API y la del certificado en `FiscalProfile`. 32+ caracteres. |
+| `DTE_PRODUCTION_ENABLED` | `true` para transmitir al ambiente productivo. Pruebas no la necesita. |
+
+Los hosts de Hacienda no son configurables: están fijos en `src/lib/dte/config.ts`.
+
+### Firma
+
+La tienda corre en Vercel, que no ejecuta contenedores. Por eso se firma **dentro de la app**
+(`src/lib/dte/signer.ts`) con el certificado que entrega Hacienda (`<NIT>.crt`).
+
+- El `.crt` no es un X.509: es un XML con la llave privada PKCS#8 en claro y el SHA-512 de su
+  contraseña. El archivo entero es el secreto. Se guarda sellado con `DTE_CREDENTIALS_KEY` en
+  `FiscalProfile.encryptedCertificate`, nunca en git ni en una variable de entorno, y no vuelve
+  al navegador. Antes de guardarlo se comprueba que sea del NIT del emisor y que abra con la
+  contraseña.
+- El resultado es idéntico, byte por byte, al del firmador oficial
+  `svfe/svfe-api-firmador:v20260316`: misma serialización (Jackson con pretty printer), mismo
+  JWS `RS512`, mismos errores (803 contraseña, 809 NIT). Lo comprueba
+  `src/lib/dte/signer.parity.test.ts` contra la imagen oficial.
+- Pruebas y producción usan certificados distintos: al cambiar de ambiente se carga el nuevo.
+
+Sin certificado cargado se usa el contenedor oficial en `DTE_FIRMADOR_URL` (desarrollo local o
+un servidor propio). Elige el certificado por NIT: el `<NIT>.crt` se monta en `/uploads` y la
+contraseña de la llave viaja en cada petición. No tiene autenticación: nunca exponerlo a
+internet.
+
+Paridad, con el contenedor levantado:
+
+```bash
+docker compose --profile fiscal up -d firmador
+DTE_FIRMADOR_PARITY_URL=http://127.0.0.1:8113 npx vitest run src/lib/dte/signer.parity.test.ts
+```
+
+Contenedor oficial en local:
+
+```bash
+mkdir -p volumes/firmador/uploads   # copiar aquí <NIT>.crt
+docker compose --profile fiscal up firmador
+curl http://localhost:8113/firmardocumento/status
+```
+
+El código 803 del firmador ("No existe llave publica para este nit") significa contraseña
+incorrecta **o** certificado ausente; solo el log del contenedor los distingue.
+
+### Credenciales rechazadas
+
+Hacienda bloquea al usuario después de tres contraseñas incorrectas seguidas. Cuando rechaza
+el login, el rechazo queda anotado contra la revisión de las credenciales
+(`FiscalProfile.authRejectedRevision`) y nadie vuelve a intentar: ni el cron ni los pagos.
+Los documentos quedan firmados y esperando. Al guardar credenciales nuevas sube la revisión y la
+emisión sigue sola. Una falla de red o un 5xx no cuenta como rechazo.
+
+### Simulador
+
+Con `DTE_MODE="mock"` la firma y Hacienda se simulan en proceso (`src/lib/dte/mock.ts`). Un
+texto dentro del documento elige el resultado: `MOCK-RECHAZO`, `MOCK-OBSERVA`, `MOCK-CAIDA`.
+Una contraseña con `MOCK-BAD` es rechazada.
+
+## Cómo se emite
+
+`ensureOrderDte(orderNumber)` (`src/lib/dte/emit.ts`) corre después de confirmar el pago, tras
+Boxful y antes del correo. Es idempotente y nunca lanza: un problema fiscal no afecta el cobro
+ni el estado de la orden. El cron de cada cinco minutos (`runDteMaintenance`) retoma lo que
+quedó a medias y las órdenes pagadas sin documento.
+
+1. Borrador: reserva el correlativo, asigna código de generación y guarda el JSON.
+2. Firma: guarda el JWS una sola vez.
+3. Transmisión: si ya hubo un intento, primero consulta a Hacienda; después envía.
+4. Resultado: `ISSUED`, `ISSUED_WITH_OBSERVATIONS` o `REJECTED`. Sin respuesta queda
+   `TRANSMITTING` y se reintenta con el mismo documento firmado.
+
+Solo se emite para órdenes pagadas desde `FiscalProfile.issueOrdersPaidFrom`. Mientras esté
+vacío no se emite nada: así el historial anterior a la puesta en marcha no se factura de golpe.
+
+La forma de pago se declara como tarjeta de crédito (CAT-017 `03`) porque el cobro con Wompi
+no distingue débito de crédito en lo que se guarda. Pendiente de ratificar con el contador.
+
+## Modelo de datos
+
+- `InvoiceDte`: un documento o evento. Una orden acumula varios (venta, invalidación, nota de
+  crédito, retorno); un índice parcial garantiza una sola venta viva por orden.
+- `DtePayload`: el JSON firmado y su JWS, de escritura única (lo impone un trigger).
+- `DteEvent`: bitácora por documento.
+- `DteSequence`: correlativo por tipo, establecimiento y punto de venta.
+- `DteContingencyBatch`: evento de contingencia y su lote.
+- `FiscalProfile`: datos del emisor y credenciales selladas.
+- `OrderFiscalData`: lo que el cliente pidió y declaró en el checkout.
+
+## Trámites antes de poder probar contra Hacienda
+
+1. NIT y NRC de la sociedad; inscripción como contribuyente de IVA. El código de actividad
+   económica debe coincidir con la tarjeta de IVA (para repuestos nuevos: 45301).
+2. Códigos de establecimiento y punto de venta.
+3. Autorización en línea como emisor de DTE y certificado de firma electrónica.
+4. Solicitud de ingreso al ambiente para pruebas.
+5. Correr las pruebas mínimas; con la aprobación llegan certificado y credenciales productivas.
