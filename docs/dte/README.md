@@ -1,11 +1,12 @@
 # Facturación electrónica (DTE)
 
-Fecha: 2026-12-02. Estado: cimientos, checkout con documento fiscal y emisión de Factura (01) y
-Crédito Fiscal (03) construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda todavía: la sociedad
-aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
+Fecha: 2026-12-02. Estado: cimientos, checkout con documento fiscal, emisión de Factura (01) y
+Crédito Fiscal (03), e invalidación, Nota de Crédito (05) y Evento de Retorno construidos y
+probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
+todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: invalidación, nota de crédito y retorno,
-contingencia, versión legible (PDF), entrega por correo y pantallas de administración.
+Falta: contingencia, versión legible (PDF), entrega por correo y pantallas de administración
+(perfil fiscal, cola de rechazados, reintentos).
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
 (Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
@@ -78,7 +79,13 @@ nunca los pide como condición.
 
 ## Pendiente de confirmar
 
-- A qué ruta se transmite el Evento de Retorno: el Manual Tecnológico no la lista.
+- A qué ruta se transmite el Evento de Retorno: el Manual Tecnológico no la lista. El código
+  lo envía por recepción (`/fesv/recepciondte`) con tipo `18`, porque CAT-002 lo cataloga junto
+  a los DTE. Es una inferencia: confirmarla en el ambiente de pruebas.
+- En los eventos de invalidación y retorno, `codEstableMH` y `codPuntoVentaMH`: se envían los
+  mismos códigos del número de control (`M001`, `P001`) y los códigos internos van `null`.
+- En la nota de crédito, el IVA por ítem (13 % de la venta gravada, 8 decimales) sumado puede
+  diferir en menos de un centavo del IVA del resumen, que repite el del CCF.
 - Cómo asigna Hacienda los códigos de establecimiento y punto de venta.
 - Con el contador: tratamiento fiscal del envío (hoy IVA incluido, regla provisional).
 
@@ -185,6 +192,37 @@ centavo y el IVA es lo que falta para llegar a lo cobrado. Así `totalPagar` coi
 cargo a la tarjeta, y el IVA queda a menos de un centavo del 13 % de la venta gravada: dentro
 de la holgura de un centavo que fija Hacienda. Ningún CCF se ha transmitido aún a Hacienda;
 esta regla hay que confirmarla en el ambiente de pruebas.
+
+## Cancelaciones y reembolsos
+
+Cancelar o reembolsar una orden con documento sellado es una decisión fiscal, nunca
+automática. En el panel de la orden, administración o contabilidad elige una acción al cambiar
+el estado a cancelada o reembolsada:
+
+| Acción | Aplica a | Efecto |
+|---|---|---|
+| Invalidar | Factura y CCF, dentro de su plazo | Evento de invalidación v3, motivo 2 (rescindir la operación). Sellado, el documento queda anulado. Si Hacienda lo rechaza, el documento vuelve a su estado sellado. |
+| Evento de retorno | Factura, hasta 3 meses | Evento v1 por el total. La Factura sigue vigente. |
+| Nota de crédito | CCF | DTE 05 v4 por el total, con su propio número de control. El CCF sigue vigente. |
+| Decidir después | Cualquiera | La orden cambia; el documento queda vigente y marcado en su bitácora. |
+
+Reglas:
+
+- Los demás roles pueden cambiar el estado, pero la decisión fiscal queda pendiente.
+- Mientras el documento de venta espera respuesta de Hacienda, la orden no se puede cancelar.
+- Una sola reversión viva por documento (índice parcial en la base). Una rechazada no cuenta.
+- La transacción que cambia la orden solo crea el borrador. Firma y transmisión ocurren
+  después del commit; si Hacienda no responde, el cron lo retoma con el mismo evento firmado.
+- La invalidación exige identificar a quien realiza el evento: `FiscalProfile.eventResponsible*`
+  (nombre, tipo y número de documento). Sin eso no se genera.
+- Plazo de invalidación: orientación en pantalla, no compuerta. La autoridad es Hacienda.
+
+No soportado todavía: devoluciones parciales, invalidación con documento sustituto (motivos
+1 y 3) e invalidar una nota de crédito o un retorno ya sellados. Hacienda no permite invalidar
+una Factura con retorno vigente ni un CCF con nota de crédito vigente.
+
+Código: `src/lib/dte/reversal.ts`, `src/lib/dte/builders/{invalidacion,nota-credito,retorno}.ts`
+y el gancho en `updateOrderStatusForAdmin` (`src/lib/admin-orders.ts`).
 
 ## Modelo de datos
 

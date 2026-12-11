@@ -32,13 +32,17 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE schema guarantees", () => {
     await db.$disconnect();
   });
 
-  it("allows one live sale per order, plus its events and a replacement after voiding", async () => {
+  it("allows one live sale per order, one live reversal per sale, and a replacement after voiding", async () => {
     const { id: orderId } = await order(1);
     const sale = await db.invoiceDte.create({ data: { orderId, kind: "SALE", documentType: "01", status: "ISSUED" } });
     await expect(db.invoiceDte.create({ data: { orderId, kind: "SALE", documentType: "03", status: "DRAFT" } }))
       .rejects.toMatchObject({ code: "P2002" });
+    // Una sola reversion viva por venta; una rechazada deja de contar.
+    const invalidation = await db.invoiceDte.create({ data: { orderId, kind: "INVALIDATION", status: "DRAFT", relatedInvoiceId: sale.id } });
+    await expect(db.invoiceDte.create({ data: { orderId, kind: "RETURN_EVENT", status: "DRAFT", relatedInvoiceId: sale.id } }))
+      .rejects.toMatchObject({ code: "P2002" });
+    await db.invoiceDte.update({ where: { id: invalidation.id }, data: { status: "REJECTED" } });
     await db.invoiceDte.create({ data: { orderId, kind: "INVALIDATION", status: "ISSUED", relatedInvoiceId: sale.id } });
-    await db.invoiceDte.create({ data: { orderId, kind: "RETURN_EVENT", status: "DRAFT", relatedInvoiceId: sale.id } });
     await db.invoiceDte.update({ where: { id: sale.id }, data: { status: "VOIDED" } });
     await expect(db.invoiceDte.create({ data: { orderId, kind: "SALE", documentType: "01", status: "DRAFT" } })).resolves.toBeTruthy();
   });
