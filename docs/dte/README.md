@@ -5,8 +5,8 @@ Crédito Fiscal (03), e invalidación, Nota de Crédito (05) y Evento de Retorno
 probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
 todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: contingencia, versión legible (PDF), entrega por correo y pantallas de administración
-(perfil fiscal, cola de rechazados, reintentos).
+Falta: contingencia, versión legible (PDF), entrega por correo y el resto de pantallas de
+administración (cola de rechazados, reintentos).
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
 (Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
@@ -100,6 +100,26 @@ nunca los pide como condición.
 
 Los hosts de Hacienda no son configurables: están fijos en `src/lib/dte/config.ts`.
 
+### Perfil fiscal
+
+Los datos del emisor se cargan en `/admin/settings/fiscal` (solo rol ADMIN): razón social, NIT,
+NRC, actividad económica, domicilio, códigos de establecimiento y punto de venta, responsable
+de los eventos de invalidación, ambiente de Hacienda, fecha desde la que se emite y
+credenciales.
+
+- Las dos contraseñas (API de Hacienda y certificado) y el certificado de firma (`<NIT>.crt`)
+  solo se escriben: se guardan sellados con `DTE_CREDENTIALS_KEY` y no vuelven al navegador. Un
+  campo vacío conserva lo actual. El certificado se rechaza si es de otro NIT o no abre con la
+  contraseña.
+- Cambiar de ambiente exige dar de nuevo las dos contraseñas y, si había uno, el certificado:
+  pruebas y producción tienen credenciales distintas.
+- Si Hacienda rechazó la contraseña de la API, la pantalla lo avisa y la emisión queda en pausa
+  hasta guardar la correcta.
+- Sin fecha de inicio (`issueOrdersPaidFrom`) no se emite nada.
+- Cada guardado queda en la bitácora de auditoría, sin secretos.
+- Cambiar el ambiente a producción no basta para transmitir a producción: además hace falta
+  `DTE_PRODUCTION_ENABLED=true` en el servidor.
+
 ### Firma
 
 La tienda corre en Vercel, que no ejecuta contenedores. Por eso se firma **dentro de la app**
@@ -148,6 +168,10 @@ Los documentos quedan firmados y esperando. Al guardar credenciales nuevas sube 
 emisión sigue sola. Una falla de red o un 5xx no cuenta como rechazo.
 
 ### Simulador
+
+La suite E2E corre con `DTE_MODE=mock` (lo fija `scripts/run-e2e.ts`; solo se admite con la
+base aislada de E2E). `tests/e2e/fiscal-reversal.spec.ts` recorre perfil fiscal, compra,
+Factura sellada y cancelación con invalidación.
 
 Con `DTE_MODE="mock"` la firma y Hacienda se simulan en proceso (`src/lib/dte/mock.ts`). Un
 texto dentro del documento elige el resultado: `MOCK-RECHAZO`, `MOCK-OBSERVA`, `MOCK-CAIDA`.
@@ -213,8 +237,8 @@ Reglas:
 - Una sola reversión viva por documento (índice parcial en la base). Una rechazada no cuenta.
 - La transacción que cambia la orden solo crea el borrador. Firma y transmisión ocurren
   después del commit; si Hacienda no responde, el cron lo retoma con el mismo evento firmado.
-- La invalidación exige identificar a quien realiza el evento: `FiscalProfile.eventResponsible*`
-  (nombre, tipo y número de documento). Sin eso no se genera.
+- La invalidación exige identificar a quien realiza el evento (nombre, tipo y número de
+  documento), que se carga en el perfil fiscal. Sin eso no se genera.
 - Plazo de invalidación: orientación en pantalla, no compuerta. La autoridad es Hacienda.
 
 No soportado todavía: devoluciones parciales, invalidación con documento sustituto (motivos

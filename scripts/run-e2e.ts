@@ -26,6 +26,9 @@ const e2eEnv = {
   AUTH_TRUST_HOST: "1",
   DATABASE_URL: isolatedDatabaseUrl,
   DIRECT_DATABASE_URL: isolatedDatabaseUrl,
+  // Firmador y Hacienda simulados en proceso; solo se permite con la base aislada de E2E.
+  DTE_CREDENTIALS_KEY: process.env.E2E_DTE_CREDENTIALS_KEY || "e2e-dte-credentials-key-at-least-32-characters",
+  DTE_MODE: "mock",
   EMAIL_PROVIDER: process.env.E2E_EMAIL_PROVIDER || "console",
   E2E_ISOLATED_DATABASE: "true",
   SHIPPING_PROVIDER: "fake",
