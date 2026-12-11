@@ -64,7 +64,7 @@ export type OrderFiscalState =
 
 export async function orderFiscalState(tx: Prisma.TransactionClient, orderId: string, now = new Date()): Promise<OrderFiscalState> {
   const sale = await tx.invoiceDte.findFirst({
-    where: { orderId, kind: "SALE", status: { not: "VOIDED" } },
+    where: { orderId, kind: "SALE", status: { not: "VOIDED" }, supersededAt: null },
     select: { id: true, status: true, documentType: true, issuedAt: true, relatedBy: { where: { status: { notIn: DEAD_REVERSAL } }, select: { id: true } } },
   });
   if (!sale) return { kind: "none" };

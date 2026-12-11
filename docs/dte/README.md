@@ -5,8 +5,7 @@ Crédito Fiscal (03), invalidación, Nota de Crédito (05), Evento de Retorno, c
 avisos a operaciones construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
 todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: pantallas de administración de DTE (cola de rechazados, reemisión, reintentos) y la
-herramienta para las pruebas mínimas de Hacienda.
+Falta: la herramienta para las pruebas mínimas de Hacienda.
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
 (Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
@@ -338,6 +337,28 @@ Descarga: `/api/dte/{id}/pdf` y `/api/dte/{id}/json`. La puede usar quien puede 
 
 A cualquier otro se le responde 404. Los enlaces están en la página de la orden del cliente y en
 el panel.
+
+## Operación desde el panel
+
+`/admin/dte` (ADMIN y ACCOUNTING; entrada "Facturación" del menú):
+
+- Vistas: requieren atención (rechazos sin reemitir, contingencia, documentos en vuelo con
+  error), rechazados, contingencia, en proceso, emitidos y todos. Últimos avisos a operaciones.
+- **Reintentar** un documento en vuelo: libera su toma y lo trabaja ya, con la misma consulta
+  previa a reenviar que hace el cron.
+- **Reemitir** una venta rechazada (`src/lib/dte/admin.ts`). Hacienda no sella un rechazo: se
+  emite otro documento, con código de generación y número de control nuevos, armado con los
+  datos de hoy de la orden y del perfil. La rechazada queda con `supersededAt` y deja de ser la
+  venta viva (el índice parcial `InvoiceDte_one_live_sale_per_order` la excluye).
+- Antes de reemplazar, la reemisión se asegura de que el rechazo no esconda un sello:
+  - si la reconciliación aún puede encontrarlo (más de un envío, o contingencia, hace menos de
+    media hora), se rechaza la acción y hay que esperar;
+  - se consulta una vez a Hacienda; si el documento está sellado, se registra el sello y no se
+    reemite.
+- Si la venta nueva no llega a crearse, el cron la crea: una orden pagada sin venta viva.
+- **Ejecutar el barrido ahora** corre el mismo paso del cron.
+- Cada acción queda en la auditoría del panel (`dte.retried`, `dte.reissued`, `dte.recovered`,
+  `dte.sweep`).
 
 ## Modelo de datos
 

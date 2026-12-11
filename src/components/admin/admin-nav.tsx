@@ -5,6 +5,7 @@ import { AdminSessionControls } from "./admin-session-controls";
 
 type AdminNavSection =
   | "audit"
+  | "dte"
   | "orders"
   | "products"
   | "settings"
@@ -28,6 +29,12 @@ const NAV_ITEMS: {
     label: "Órdenes",
     href: "/admin/orders",
     roles: ["ADMIN", "SALES", "WAREHOUSE", "SUPPORT", "ACCOUNTING"],
+  },
+  {
+    id: "dte",
+    label: "Facturación",
+    href: "/admin/dte",
+    roles: ["ADMIN", "ACCOUNTING"],
   },
   {
     id: "products",
