@@ -18,6 +18,7 @@ import { dteError } from "./config";
  */
 export const DTE_ALERT_LABELS = {
   DTE_REJECTED: "Hacienda rechazó un documento",
+  AUTH_REJECTED: "Hacienda rechazó la contraseña de la API: emisión en pausa",
   DTE_STUCK: "Documento sin poder emitirse",
   CONTINGENCY_OPEN: "Documentos en contingencia",
   CONTINGENCY_BLOCKED: "Contingencia detenida: falta el responsable en el perfil fiscal",

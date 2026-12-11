@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "../db";
+import { queueDteAlert } from "./alerts";
 import { DteAuthError, getDteToken, type DteAuthInput } from "./auth";
 import { dteError, dteMode, type DteMode } from "./config";
 import { signDte } from "./firmador";
@@ -78,9 +79,17 @@ function guardLogin(gateway: DteGateway): DteGateway {
         return await gateway.token(input);
       } catch (error) {
         if (error instanceof DteAuthError && error.code === "PROVIDER_REJECTED") {
-          await db.fiscalProfile.updateMany({
-            where: { id: "default", credentialRevision: input.revision },
-            data: { authRejectedRevision: input.revision, authRejectedAt: new Date() },
+          await db.$transaction(async (tx) => {
+            const paused = await tx.fiscalProfile.updateMany({
+              where: { id: "default", credentialRevision: input.revision },
+              data: { authRejectedRevision: input.revision, authRejectedAt: new Date() },
+            });
+            if (paused.count) {
+              await queueDteAlert(tx, {
+                id: `auth-rejected:${input.environment}:${input.revision}`, code: "AUTH_REJECTED",
+                detail: "Los documentos quedan firmados y esperando. Guarde la contraseña correcta en el perfil fiscal.",
+              });
+            }
           });
         }
         throw error;

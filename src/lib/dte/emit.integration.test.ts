@@ -217,6 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE emission", () => {
       await runDteMaintenance(50);
     }
     expect(logins).toHaveBeenCalledTimes(1);
+    expect(await db.dteAlert.count({ where: { code: "AUTH_REJECTED" } })).toBe(1);
     expect(await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } })).toMatchObject({ authRejectedRevision: profile.credentialRevision, authRejectedAt: expect.any(Date) });
     // Firmados y esperando: nada se perdio.
     for (const order of [first, second]) {

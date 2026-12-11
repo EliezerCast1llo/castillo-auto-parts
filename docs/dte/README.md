@@ -294,6 +294,7 @@ cliente: número de orden, código y mensaje de Hacienda.
 | Código | Cuándo |
 |---|---|
 | `DTE_REJECTED` | Hacienda rechazó un documento. |
+| `AUTH_REJECTED` | Hacienda rechazó la contraseña de la API; la emisión queda en pausa. |
 | `DTE_STUCK` | Documento en vuelo por más de 30 minutos. |
 | `CONTINGENCY_OPEN` | Se abrió un lote de contingencia. |
 | `CONTINGENCY_BLOCKED` | Falta el responsable de eventos en el perfil fiscal. |
