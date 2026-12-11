@@ -306,7 +306,8 @@ async function fail(invoiceId: string | null, error: unknown) {
   } catch { /* El cron vuelve a intentarlo. */ }
 }
 
-export async function ensureOrderDte(orderNumber: string): Promise<void> {
+/** `gateway` solo para la herramienta de pruebas minimas (ver `test-suite.ts`). */
+export async function ensureOrderDte(orderNumber: string, options: { gateway?: DteGateway } = {}): Promise<void> {
   let invoiceId: string | null = null;
   try {
     if (dteMode() === "manual") return;
@@ -321,7 +322,7 @@ export async function ensureOrderDte(orderNumber: string): Promise<void> {
 
       invoiceId = order.invoices[0]?.id ?? await createDraft(order, profile);
       if (!invoiceId) return;
-      await work(invoiceId, profile, await dteGateway());
+      await work(invoiceId, profile, options.gateway ?? await dteGateway());
     });
   } catch (error) {
     try { await fail(invoiceId, error); } catch { /* Nunca hacia el camino de pago. */ }
