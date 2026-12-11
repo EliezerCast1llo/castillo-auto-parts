@@ -504,7 +504,8 @@ model DteSequence {
 
 model DteContingencyBatch {
   id                  String       @id @default(cuid())
-  /// EVENT_PENDING, LOT_PENDING, LOT_RECEIVED, PROCESSED, REJECTED.
+  /// EVENT_PENDING, LOT_PENDING, LOT_RECEIVED, PROCESSED, REJECTED. A lo sumo uno abierto
+  /// (indice parcial en SQL, ver migracion).
   status              String       @default("EVENT_PENDING")
   eventGenerationCode String       @unique
   eventPayload        Json
@@ -519,11 +520,30 @@ model DteContingencyBatch {
   outageStartedAt     DateTime
   outageEndedAt       DateTime
   lastMessage         String?
+  /// Sello del evento: desde aqui corren las 72 horas para transmitir los documentos.
+  eventSealedAt       DateTime?
+  /// Toma exclusiva mientras una ejecucion lo procesa.
+  lockedUntil         DateTime?
   invoices            InvoiceDte[]
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
   @@index([status])
+}
+
+/// Aviso fiscal para operaciones (correo y Telegram). El id es la llave que evita repetirlo.
+model DteAlert {
+  id             String    @id
+  /// Vocabulario cerrado en src/lib/dte/alerts.ts.
+  code           String
+  orderNumber    String?
+  detail         String?
+  emailSentAt    DateTime?
+  telegramSentAt DateTime?
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([createdAt])
 }
 
 /// Datos del emisor. Fila unica (id "default"). El certificado de firma nunca vive
@@ -559,6 +579,8 @@ model FiscalProfile {
   /// firma en proceso; sin el, en el firmador oficial (`DTE_FIRMADOR_URL`).
   encryptedCertificate      String?   @db.Text
   certificateExpiresAt      DateTime?
+  /// Ultimo cambio de la contrasena de la API: Hacienda la vence cada 90 dias.
+  apiPasswordChangedAt      DateTime?
   /// Solo se emite para ordenes pagadas desde este instante. Null: no se emite nada.
   /// Evita facturar de golpe el historial previo a la puesta en marcha.
   issueOrdersPaidFrom       DateTime?

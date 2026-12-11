@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { db } from "../db";
 import { officialSchemaErrors } from "./builders/official-schema";
 import { sealDteCredentials } from "./credentials";
-import { ensureOrderDte, runDteMaintenance } from "./emit";
+import { ensureOrderDte } from "./emit";
+import { runDteMaintenance } from "./maintenance";
 import { mockDteGateway, resetMockDte } from "./mock";
 
 const f = vi.hoisted(() => {

@@ -1,11 +1,11 @@
 # Facturación electrónica (DTE)
 
-Fecha: 2026-12-02. Estado: cimientos, checkout con documento fiscal, emisión de Factura (01) y
-Crédito Fiscal (03), e invalidación, Nota de Crédito (05) y Evento de Retorno construidos y
-probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
+Fecha: 2026-12-11. Estado: cimientos, checkout con documento fiscal, emisión de Factura (01) y
+Crédito Fiscal (03), invalidación, Nota de Crédito (05), Evento de Retorno, contingencia y
+avisos a operaciones construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
 todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: contingencia, versión legible (PDF), entrega por correo y el resto de pantallas de
+Falta: versión legible (PDF), entrega por correo y el resto de pantallas de
 administración (cola de rechazados, reintentos).
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
@@ -88,6 +88,9 @@ nunca los pide como condición.
   diferir en menos de un centavo del IVA del resumen, que repite el del CCF.
 - Cómo asigna Hacienda los códigos de establecimiento y punto de venta.
 - Con el contador: tratamiento fiscal del envío (hoy IVA incluido, regla provisional).
+- Contingencia: `version` del envío por lote (se usa `1`, según el ejemplo del Manual
+  Tecnológico; no hay esquema oficial de lotes) y si Hacienda acepta un evento reenviado con
+  el mismo código y fechas actualizadas cuando el intento anterior no tuvo respuesta.
 
 ## Configuración
 
@@ -248,6 +251,57 @@ una Factura con retorno vigente ni un CCF con nota de crédito vigente.
 Código: `src/lib/dte/reversal.ts`, `src/lib/dte/builders/{invalidacion,nota-credito,retorno}.ts`
 y el gancho en `updateOrderStatusForAdmin` (`src/lib/admin-orders.ts`).
 
+## Reconciliación y contingencia
+
+El cron de cada cinco minutos (`/api/internal/expire-payment-reservations`) llama a
+`runDteMaintenance` (`src/lib/dte/maintenance.ts`). Cada paso falla por separado:
+
+1. **A contingencia.** Una venta, nota de crédito o retorno firmado que Hacienda no respondió
+   ni al primer envío ni al reintento del cron, con más de 5 minutos, pasa a
+   `CONTINGENCY_PENDING`. Se guarda su variante diferida (`DtePayload` `CONTINGENCY`): el mismo
+   JSON con `tipoModelo 2`, `tipoOperacion 2` y `tipoContingencia 1` (CAT-005, Hacienda no
+   disponible). Mismo código de generación y número de control. Las invalidaciones no entran:
+   se reenvían tal cual.
+2. **Retomar** lo que quedó a medias, con consulta antes de cualquier reenvío.
+3. **Contingencia**, hasta donde Hacienda responda:
+   - Abre un lote (`DteContingencyBatch`, uno vivo a la vez por índice parcial) con hasta 100
+     documentos, consultando antes cada uno: si el último envío normal sí llegó, se registra
+     ese sello y no se informa.
+   - Evento de contingencia v4. Mientras no tenga sello se rehace y refirma en cada intento,
+     con el mismo código: el lote casi siempre se abre con Hacienda caída, y el evento declara
+     hora de transmisión y fin de la caída. En cada intento suma los documentos que entraron
+     a contingencia entretanto.
+   - Con el sello del evento (`eventSealedAt`): un documento solo va por la recepción normal;
+     dos o más, por lote (`/fesv/recepcionlote`) y luego se consulta su resultado. El sello
+     queda marcado `via: "CONTINGENCY"` en `mhResponse`.
+   - Evento rechazado: los documentos se informan en un evento nuevo pasadas 2 horas.
+4. **Sellos tardíos.** Un rechazo tras más de un envío puede ser solo "duplicado". Durante 30
+   minutos se consulta; si aparece sello, el documento pasa a sellado en vez de rechazado.
+5. **Avisos** (`src/lib/dte/alerts.ts`, tabla `DteAlert`).
+
+Plazos de Hacienda: evento hasta 24 horas después de superada la causa; documentos hasta 72
+horas después del sello del evento. No se imponen en código: se avisa antes (12 y 48 horas).
+
+Sin responsable de eventos en el perfil fiscal la contingencia no avanza y se avisa.
+
+### Avisos a operaciones
+
+Mismos destinos que Boxful: `OPS_ALERT_EMAIL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Cada
+aviso es una fila con llave propia (no se repite) que se encola en la misma transacción del
+hecho; el cron los envía agrupados y un canal caído no lo pierde. Nunca llevan datos del
+cliente: número de orden, código y mensaje de Hacienda.
+
+| Código | Cuándo |
+|---|---|
+| `DTE_REJECTED` | Hacienda rechazó un documento. |
+| `DTE_STUCK` | Documento en vuelo por más de 30 minutos. |
+| `CONTINGENCY_OPEN` | Se abrió un lote de contingencia. |
+| `CONTINGENCY_BLOCKED` | Falta el responsable de eventos en el perfil fiscal. |
+| `CONTINGENCY_EVENT_REJECTED`, `CONTINGENCY_LOT_REJECTED` | Hacienda rechazó evento o lote. |
+| `CONTINGENCY_OVERDUE` | Evento sin sello tras 12 h o lote sin resolver tras 48 h. |
+| `CERTIFICATE_EXPIRING` | Certificado a 30 y 7 días de vencer, y vencido. |
+| `API_PASSWORD_EXPIRING` | Contraseña de la API a 14 y 3 días de sus 90, y vencida. Cuenta desde que se guarda en el perfil fiscal (`apiPasswordChangedAt`). |
+
 ## Modelo de datos
 
 - `InvoiceDte`: un documento o evento. Una orden acumula varios (venta, invalidación, nota de
@@ -256,6 +310,7 @@ y el gancho en `updateOrderStatusForAdmin` (`src/lib/admin-orders.ts`).
 - `DteEvent`: bitácora por documento.
 - `DteSequence`: correlativo por tipo, establecimiento y punto de venta.
 - `DteContingencyBatch`: evento de contingencia y su lote.
+- `DteAlert`: avisos fiscales a operaciones, con su estado por canal.
 - `FiscalProfile`: datos del emisor y credenciales selladas.
 - `OrderFiscalData`: lo que el cliente pidió y declaró en el checkout.
 
