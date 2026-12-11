@@ -10,6 +10,8 @@ import { logError } from "@/lib/logger";
 import { OperationalError } from "@/lib/operational-error";
 
 const PATH = "/admin/settings/fiscal";
+/** Un `<NIT>.crt` de Hacienda pesa unos pocos KB. */
+const MAX_CERTIFICATE_BYTES = 64 * 1024;
 
 export async function updateFiscalProfile(formData: FormData) {
   const adminUser = await requireAdminRole("ADMIN");
@@ -21,11 +23,14 @@ export async function updateFiscalProfile(formData: FormData) {
   }));
   const parsed = parseFiscalProfile(raw);
   if (!parsed.ok) redirect(`${PATH}?estado=invalid&campo=${encodeURIComponent(parsed.field)}`);
+  const file = formData.get("certificate");
+  if (file instanceof File && file.size > MAX_CERTIFICATE_BYTES) redirect(`${PATH}?estado=certificate_invalid`);
+  const certificateXml = file instanceof File && file.size > 0 ? await file.text() : null;
 
   let outcome = "updated";
   try {
     await db.$transaction(async (tx) => {
-      const saved = await saveFiscalProfile(tx, parsed.data);
+      const saved = await saveFiscalProfile(tx, parsed.data, certificateXml);
       await writeAdminAuditLog(tx, {
         action: saved.created ? "fiscal_profile.created" : "fiscal_profile.updated",
         adminUserEmail: adminUser.email,
@@ -36,6 +41,7 @@ export async function updateFiscalProfile(formData: FormData) {
         // Nunca una contrasena: solo que cambio.
         metadata: {
           credentialsChanged: saved.credentialsChanged,
+          certificateChanged: saved.certificateChanged,
           environment: saved.profile.environment,
           environmentChanged: saved.environmentChanged,
           issueOrdersPaidFrom: saved.profile.issueOrdersPaidFrom?.toISOString() ?? null,

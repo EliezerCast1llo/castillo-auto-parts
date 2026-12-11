@@ -107,8 +107,14 @@ NRC, actividad económica, domicilio, códigos de establecimiento y punto de ven
 de los eventos de invalidación, ambiente de Hacienda, fecha desde la que se emite y
 credenciales.
 
-- Las dos contraseñas (API de Hacienda y certificado) solo se escriben: se guardan selladas con
-  `DTE_CREDENTIALS_KEY` y no vuelven al navegador. Un campo vacío conserva la actual.
+- Las dos contraseñas (API de Hacienda y certificado) y el certificado de firma (`<NIT>.crt`)
+  solo se escriben: se guardan sellados con `DTE_CREDENTIALS_KEY` y no vuelven al navegador. Un
+  campo vacío conserva lo actual. El certificado se rechaza si es de otro NIT o no abre con la
+  contraseña.
+- Cambiar de ambiente exige dar de nuevo las dos contraseñas y, si había uno, el certificado:
+  pruebas y producción tienen credenciales distintas.
+- Si Hacienda rechazó la contraseña de la API, la pantalla lo avisa y la emisión queda en pausa
+  hasta guardar la correcta.
 - Sin fecha de inicio (`issueOrdersPaidFrom`) no se emite nada.
 - Cada guardado queda en la bitácora de auditoría, sin secretos.
 - Cambiar el ambiente a producción no basta para transmitir a producción: además hace falta

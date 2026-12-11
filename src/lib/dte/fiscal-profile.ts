@@ -4,15 +4,19 @@ import { z } from "zod";
 import { actividadEconomica } from "./catalogs/actividades-economicas";
 import { TIPO_DOCUMENTO_IDENTIFICACION } from "./catalogs/codes";
 import { distritoByKey } from "./catalogs/distritos";
+import { DteCertificateError, assertCertificatePassword, parseDteCertificate, sealDteCertificate, unsealDteCertificate } from "./certificate";
 import { sealDteCredentials, unsealDteCredentials } from "./credentials";
 import { isEstablishmentCode, isPointOfSaleCode } from "./numero-control";
 
 /**
  * Perfil fiscal del emisor: lo que el panel de administracion guarda en `FiscalProfile`.
  *
- * Las contrasenas (API de Hacienda y llave privada del certificado) solo se escriben: se
- * guardan selladas y nunca vuelven al navegador. Dejar un campo de contrasena vacio conserva
- * la que ya estaba.
+ * Las contrasenas (API de Hacienda y llave privada del certificado) y el certificado de firma
+ * solo se escriben: se guardan sellados y nunca vuelven al navegador. Dejar un campo vacio
+ * conserva lo que ya estaba.
+ *
+ * Pruebas y produccion tienen credenciales y certificado distintos: al cambiar de ambiente
+ * hay que volver a darlos todos.
  */
 const digits = (value: string) => value.replace(/\D/g, "");
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -60,8 +64,11 @@ export function parseFiscalProfile(raw: Record<string, string>): FiscalProfilePa
   return { ok: false, field: String(parsed.error.issues[0]?.path[0] ?? "form") };
 }
 
+export type FiscalProfileErrorCode =
+  | "credentials_required" | "environment_credentials" | "certificate_invalid" | "certificate_password" | "certificate_nit";
+
 export class FiscalProfileError extends Error {
-  constructor(readonly code: "credentials_required") {
+  constructor(readonly code: FiscalProfileErrorCode) {
     super(code);
     this.name = "FiscalProfileError";
   }
@@ -76,20 +83,46 @@ export const dateToSvLocal = (value: Date) => new Date(value.getTime() - 6 * 3_6
  * Guarda el perfil y devuelve que cambio, para la bitacora de auditoria. Nunca devuelve ni
  * registra una contrasena.
  */
-export async function saveFiscalProfile(tx: Prisma.TransactionClient, input: FiscalProfileInput) {
+export async function saveFiscalProfile(tx: Prisma.TransactionClient, input: FiscalProfileInput, certificateXml: string | null = null) {
   const existing = await tx.fiscalProfile.findUnique({ where: { id: "default" } });
   const distrito = distritoByKey(input.distrito)!;
   const activity = actividadEconomica(input.activityCode)!;
 
+  // Otro ambiente, otras credenciales: nada de lo guardado para el anterior sirve.
+  if (existing && existing.environment !== input.environment && (existing.encryptedCredentials || existing.encryptedCertificate)) {
+    if (!input.apiPassword || !input.certPassword || (existing.encryptedCertificate && !certificateXml)) {
+      throw new FiscalProfileError("environment_credentials");
+    }
+  }
+
   let encryptedCredentials = existing?.encryptedCredentials ?? null;
   const credentialsChanged = Boolean(input.apiPassword || input.certPassword);
+  const current = existing?.encryptedCredentials ? unsealDteCredentials(existing.encryptedCredentials) : null;
+  const certPassword = input.certPassword || current?.certPassword;
   if (credentialsChanged) {
-    const current = existing?.encryptedCredentials ? unsealDteCredentials(existing.encryptedCredentials) : null;
     const apiPassword = input.apiPassword || current?.apiPassword;
-    const certPassword = input.certPassword || current?.certPassword;
     // La primera vez hacen falta las dos.
     if (!apiPassword || !certPassword) throw new FiscalProfileError("credentials_required");
     encryptedCredentials = sealDteCredentials({ apiPassword, certPassword });
+  }
+
+  // El certificado se valida contra el NIT y la contrasena antes de guardarlo; una contrasena
+  // nueva se valida contra el certificado que ya estaba.
+  let encryptedCertificate = existing?.encryptedCertificate ?? null;
+  try {
+    if (certificateXml) {
+      if (!certPassword) throw new FiscalProfileError("credentials_required");
+      encryptedCertificate = sealDteCertificate(certificateXml, { nit: input.nit, password: certPassword });
+    } else if (encryptedCertificate && input.certPassword) {
+      const stored = parseDteCertificate(unsealDteCertificate(encryptedCertificate));
+      if (stored.nit !== input.nit) throw new DteCertificateError("nit");
+      assertCertificatePassword(stored, input.certPassword);
+    }
+  } catch (error) {
+    if (error instanceof DteCertificateError) {
+      throw new FiscalProfileError(error.reason === "password" ? "certificate_password" : error.reason === "nit" ? "certificate_nit" : "certificate_invalid");
+    }
+    throw error;
   }
 
   const data = {
@@ -101,7 +134,7 @@ export async function saveFiscalProfile(tx: Prisma.TransactionClient, input: Fis
     issueOrdersPaidFrom: input.issueOrdersPaidFrom ? svLocalToDate(input.issueOrdersPaidFrom) : null,
     certificateExpiresAt: input.certificateExpiresAt ? new Date(`${input.certificateExpiresAt}T00:00:00${SV_OFFSET}`) : null,
     eventResponsibleName: input.eventResponsibleName, eventResponsibleDocType: input.eventResponsibleDocType || null,
-    eventResponsibleDocNumber: input.eventResponsibleDocNumber, encryptedCredentials,
+    eventResponsibleDocNumber: input.eventResponsibleDocNumber, encryptedCredentials, encryptedCertificate,
   } satisfies Omit<Prisma.FiscalProfileUncheckedCreateInput, "id">;
 
   const saved = await tx.fiscalProfile.upsert({
@@ -114,6 +147,7 @@ export async function saveFiscalProfile(tx: Prisma.TransactionClient, input: Fis
     profile: saved,
     created: !existing,
     credentialsChanged,
+    certificateChanged: Boolean(certificateXml),
     environmentChanged: Boolean(existing) && existing?.environment !== saved.environment,
   };
 }
@@ -132,5 +166,8 @@ export function fiscalProfileFormValues(profile: FiscalProfile | null) {
     eventResponsibleName: profile?.eventResponsibleName ?? "", eventResponsibleDocType: profile?.eventResponsibleDocType ?? "",
     eventResponsibleDocNumber: profile?.eventResponsibleDocNumber ?? "",
     hasCredentials: Boolean(profile?.encryptedCredentials),
+    hasCertificate: Boolean(profile?.encryptedCertificate),
+    /** Hacienda rechazo las credenciales vigentes: la emision esta en pausa. */
+    authRejectedAt: profile && profile.authRejectedRevision === profile.credentialRevision ? profile.authRejectedAt : null,
   };
 }

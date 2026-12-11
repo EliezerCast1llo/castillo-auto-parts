@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../db";
+import { unsealDteCertificate } from "./certificate";
 import { unsealDteCredentials } from "./credentials";
+import { testCertificate } from "./test-helpers";
 import { FiscalProfileError, dateToSvLocal, fiscalProfileFormValues, parseFiscalProfile, saveFiscalProfile, svLocalToDate } from "./fiscal-profile";
 
 const f = vi.hoisted(() => {
@@ -27,7 +29,8 @@ const parsed = (overrides: Record<string, string> = {}) => {
   if (!result.ok) throw new Error(`invalid ${result.field}`);
   return result.data;
 };
-const save = (overrides: Record<string, string> = {}) => db.$transaction((tx) => saveFiscalProfile(tx, parsed(overrides)));
+const save = (overrides: Record<string, string> = {}, certificate: string | null = null) =>
+  db.$transaction((tx) => saveFiscalProfile(tx, parsed(overrides), certificate));
 
 describe("parseFiscalProfile", () => {
   it("normalises what Hacienda wants as digits or codes", () => {
@@ -107,15 +110,56 @@ describe.skipIf(!process.env.DATABASE_URL)("saveFiscalProfile", () => {
 
   it("keeps a password left blank and bumps the revision only when one changes", async () => {
     await save();
-    await expect(save({ apiPassword: "", certPassword: "", legalName: "Otra razón social", environment: "production", issueOrdersPaidFrom: "" }))
-      .resolves.toMatchObject({ created: false, credentialsChanged: false, environmentChanged: true });
+    await expect(save({ apiPassword: "", certPassword: "", legalName: "Otra razón social", issueOrdersPaidFrom: "" }))
+      .resolves.toMatchObject({ created: false, credentialsChanged: false, environmentChanged: false });
     let profile = await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } });
-    expect(profile).toMatchObject({ legalName: "Otra razón social", environment: "production", credentialRevision: 1, issueOrdersPaidFrom: null });
+    expect(profile).toMatchObject({ legalName: "Otra razón social", environment: "test", credentialRevision: 1, issueOrdersPaidFrom: null });
     expect(unsealDteCredentials(profile.encryptedCredentials).apiPassword).toBe("Contrasena-Api-01!");
 
     await save({ apiPassword: "Nueva-Contrasena-02!", certPassword: "" });
     profile = await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } });
     expect(profile.credentialRevision).toBe(2);
     expect(unsealDteCredentials(profile.encryptedCredentials)).toEqual({ apiPassword: "Nueva-Contrasena-02!", certPassword: " clave con espacios " });
+  });
+
+  it("asks again for every credential when the environment changes", async () => {
+    const cert = testCertificate("06140101261010", " clave con espacios ");
+    await save({}, cert.xml);
+    await expect(save({ environment: "production", apiPassword: "", certPassword: "" })).rejects.toMatchObject({ code: "environment_credentials" });
+    await expect(save({ environment: "production" })).rejects.toMatchObject({ code: "environment_credentials" });
+    const production = testCertificate("06140101261010", "Clave-Produccion-1");
+    await expect(save({ environment: "production", apiPassword: "Produccion-Api-01!", certPassword: "Clave-Produccion-1" }, production.xml))
+      .resolves.toMatchObject({ environmentChanged: true, credentialsChanged: true, certificateChanged: true });
+    const profile = await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } });
+    expect(profile).toMatchObject({ environment: "production", credentialRevision: 2 });
+    expect(unsealDteCertificate(profile.encryptedCertificate!)).toBe(production.xml);
+  });
+
+  it("stores the signing certificate sealed, only for the issuer's NIT and its own password", async () => {
+    const cert = testCertificate("06140101261010", " clave con espacios ");
+    await expect(save({}, "<CertificadoMH/>")).rejects.toMatchObject({ code: "certificate_invalid" });
+    await expect(save({}, testCertificate("06140101261029", " clave con espacios ").xml)).rejects.toMatchObject({ code: "certificate_nit" });
+    await expect(save({}, testCertificate("06140101261010", "otra").xml)).rejects.toMatchObject({ code: "certificate_password" });
+    expect(await db.fiscalProfile.count()).toBe(0);
+
+    await expect(save({}, cert.xml)).resolves.toMatchObject({ certificateChanged: true });
+    const profile = await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } });
+    expect(profile.encryptedCertificate).not.toContain("CertificadoMH");
+    expect(unsealDteCertificate(profile.encryptedCertificate!)).toBe(cert.xml);
+    expect(fiscalProfileFormValues(profile)).toMatchObject({ hasCertificate: true, authRejectedAt: null });
+    expect(JSON.stringify(fiscalProfileFormValues(profile))).not.toMatch(/CertificadoMH|encodied/);
+
+    // Sin archivo se conserva; una contrasena nueva tiene que abrir el certificado guardado.
+    await expect(save({ apiPassword: "", certPassword: "" })).resolves.toMatchObject({ certificateChanged: false });
+    await expect(save({ apiPassword: "", certPassword: "otra" })).rejects.toMatchObject({ code: "certificate_password" });
+  });
+
+  it("tells the screen when Hacienda rejected the current credentials", async () => {
+    await save();
+    const rejectedAt = new Date("2026-12-11T15:00:00Z");
+    await db.fiscalProfile.update({ where: { id: "default" }, data: { authRejectedRevision: 1, authRejectedAt: rejectedAt } });
+    expect(fiscalProfileFormValues(await db.fiscalProfile.findUnique({ where: { id: "default" } })).authRejectedAt).toEqual(rejectedAt);
+    await save({ apiPassword: "Nueva-Contrasena-02!", certPassword: "" });
+    expect(fiscalProfileFormValues(await db.fiscalProfile.findUnique({ where: { id: "default" } })).authRejectedAt).toBeNull();
   });
 });

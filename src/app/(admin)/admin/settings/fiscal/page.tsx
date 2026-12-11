@@ -77,6 +77,15 @@ export default async function AdminFiscalProfilePage({ searchParams }: PageProps
           </div>
         </section>
 
+        {values.authRejectedAt ? (
+          <div className="mt-5 rounded-md bg-danger/10 p-3 text-sm font-semibold text-danger" role="alert">
+            Hacienda rechazó la contraseña de la API el {values.authRejectedAt.toLocaleString("es-SV", { timeZone: "America/El_Salvador" })}.
+            La emisión está en pausa para no bloquear el usuario (Hacienda lo bloquea al tercer
+            intento fallido). Los documentos quedan firmados y esperando: guarda la contraseña
+            correcta y la emisión sigue sola.
+          </div>
+        ) : null}
+
         {message ? (
           <div className={`mt-5 rounded-md p-3 text-sm font-semibold ${status === "updated" ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`} role="status">
             {message}
@@ -165,11 +174,20 @@ export default async function AdminFiscalProfilePage({ searchParams }: PageProps
               {values.hasCredentials
                 ? "Hay credenciales guardadas. Deja un campo vacío para conservar la contraseña actual."
                 : "Aún no hay credenciales guardadas. La primera vez hacen falta las dos contraseñas."}
-              {" "}Se guardan cifradas y no se vuelven a mostrar.
+              {" "}Se guardan cifradas y no se vuelven a mostrar. Al cambiar de ambiente hay que
+              darlas de nuevo, junto con el certificado de ese ambiente.
             </p>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               <Field autoComplete="new-password" label="Contraseña de la API de Hacienda" maxLength={25} name="apiPassword" type="password" />
               <Field autoComplete="new-password" label="Contraseña del certificado de firma" maxLength={200} name="certPassword" type="password" />
+              <label className="block text-sm font-semibold md:col-span-2">
+                Certificado de firma ({values.hasCertificate ? "cargado; elige otro solo para reemplazarlo" : "aún no cargado"})
+                <input accept=".crt,.xml" className={`${input} pt-2`} name="certificate" type="file" />
+                <span className="mt-1 block font-normal text-muted-foreground">
+                  El archivo {"<NIT>.crt"} que entrega Hacienda. Se comprueba que sea del NIT del
+                  emisor y que abra con la contraseña del certificado.
+                </span>
+              </label>
             </div>
           </section>
 
@@ -196,6 +214,10 @@ function statusMessage(status: string, field: string) {
   const messages: Record<string, string> = {
     credentials_key: "No se pudieron cifrar las credenciales: falta configurar la llave DTE_CREDENTIALS_KEY en el servidor.",
     credentials_required: "La primera vez hacen falta las dos contraseñas: la de la API y la del certificado.",
+    environment_credentials: "Al cambiar de ambiente hay que dar de nuevo las dos contraseñas y el certificado de ese ambiente.",
+    certificate_invalid: "El archivo no es un certificado de firma de Hacienda.",
+    certificate_password: "La contraseña del certificado no corresponde al certificado.",
+    certificate_nit: "El certificado es de otro NIT.",
     error: "No se pudo guardar el perfil fiscal.",
     updated: "Perfil fiscal guardado.",
   };
