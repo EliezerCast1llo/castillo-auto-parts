@@ -45,7 +45,7 @@ const CARD_PAYMENT_CODE = FORMA_PAGO.TARJETA_CREDITO;
 
 const orderInclude = {
   items: true, payment: true, fiscalData: true,
-  invoices: { where: { kind: "SALE", status: { not: "VOIDED" } }, include: { payloads: true } },
+  invoices: { where: { kind: "SALE", status: { not: "VOIDED" }, supersededAt: null }, include: { payloads: true } },
 } satisfies Prisma.OrderInclude;
 type OrderForDte = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 

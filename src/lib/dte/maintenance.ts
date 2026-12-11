@@ -27,7 +27,8 @@ async function resumeInFlight(limit: number) {
   const missing = await db.order.findMany({
     where: {
       status: { in: [...PAID_ORDER_STATUSES] }, payment: { status: "PAID" }, paidAt: { gte: profile.issueOrdersPaidFrom, lt: stale },
-      invoices: { none: { kind: "SALE" } },
+      // Una venta reemplazada no cuenta: si la reemision no llego a crear la nueva, se crea aqui.
+      invoices: { none: { kind: "SALE", supersededAt: null } },
     },
     select: { orderNumber: true }, orderBy: { paidAt: "asc" }, take: limit,
   });

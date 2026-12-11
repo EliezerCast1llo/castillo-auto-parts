@@ -35,6 +35,17 @@ export const CONTINGENCY_AFTER_MS = 5 * 60_000;
 const REJECTED_EVENT_RETRY_MS = 2 * 3_600_000;
 /** Un rechazo reciente todavia puede esconder un sello: se consulta durante este tiempo. */
 const LATE_SEAL_WINDOW_MS = 30 * 60_000;
+
+/**
+ * Un rechazo que `recoverLateSeals` aun puede convertir en sello: se envio mas de una vez (o
+ * por contingencia) y fue hace menos de media hora. Mientras tanto no se reemite.
+ */
+export function lateSealPending(
+  row: { status: string; attempts: number; contingencyBatchId: string | null; updatedAt: Date }, now = new Date(),
+): boolean {
+  return row.status === "REJECTED" && (row.attempts > 1 || row.contingencyBatchId !== null)
+    && row.updatedAt.getTime() > now.getTime() - LATE_SEAL_WINDOW_MS;
+}
 /** Hacienda recibe hasta 100 documentos por lote. */
 const MAX_LOT = 100;
 /** Si las consultas previas tardan mas que esto, Hacienda sigue caida: se deja para despues. */
@@ -357,7 +368,7 @@ export async function recoverLateSeals(profile: FiscalProfile, gateway: Gateway,
   const access = dteAccess(profile);
   const rows = await db.invoiceDte.findMany({
     where: {
-      status: "REJECTED", kind: { in: CONTINGENCY_KINDS }, environment: ambienteOf(access.environment),
+      status: "REJECTED", kind: { in: CONTINGENCY_KINDS }, environment: ambienteOf(access.environment), supersededAt: null,
       updatedAt: { gt: new Date(now.getTime() - LATE_SEAL_WINDOW_MS) },
       OR: [{ attempts: { gt: 1 } }, { contingencyBatchId: { not: null } }],
     },
