@@ -4,7 +4,7 @@ import { db } from "../db";
 import { officialSchemaErrors } from "./builders/official-schema";
 import { sealDteCredentials } from "./credentials";
 import { ensureOrderDte, runDteMaintenance } from "./emit";
-import { resetMockDte } from "./mock";
+import { mockDteGateway, resetMockDte } from "./mock";
 
 const f = vi.hoisted(() => {
   const schema = `e2e_dte_emit_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -168,5 +168,36 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE emission", () => {
     await db.fiscalProfile.update({ where: { id: "default" }, data: { environment: "production" } });
     await ensureOrderDte(order.orderNumber);
     expect((await sales(order.id))[0]).toMatchObject({ status: "TRANSMITTING", receptionSeal: null, lastErrorCode: "CONFIG_INVALID" });
+  });
+
+  it("spends one failed login per credential revision and pauses until new credentials arrive", async () => {
+    const good = sealDteCredentials({ apiPassword: "Contrasena-Api-01!", certPassword: "clave" });
+    const profile = await db.fiscalProfile.update({
+      where: { id: "default" },
+      data: { encryptedCredentials: sealDteCredentials({ apiPassword: "MOCK-BAD", certPassword: "clave" }), credentialRevision: { increment: 1 } },
+    });
+    const logins = vi.spyOn(mockDteGateway, "token");
+    const first = await paidOrder();
+    const second = await paidOrder("Bujía");
+    await ensureOrderDte(first.orderNumber);
+    await ensureOrderDte(second.orderNumber);
+    for (let pass = 0; pass < 3; pass += 1) {
+      await expireLease(first.id); await expireLease(second.id);
+      await runDteMaintenance(50);
+    }
+    expect(logins).toHaveBeenCalledTimes(1);
+    expect(await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } })).toMatchObject({ authRejectedRevision: profile.credentialRevision, authRejectedAt: expect.any(Date) });
+    // Firmados y esperando: nada se perdio.
+    for (const order of [first, second]) {
+      const [invoice] = await sales(order.id);
+      expect(invoice).toMatchObject({ status: "SIGNING", lastErrorCode: "PROVIDER_REJECTED", receptionSeal: null });
+      expect(invoice.payloads[0].signedDocument).toMatch(/^mock-jws\./);
+    }
+
+    // Credenciales nuevas: otra revision, la emision sigue sola.
+    await db.fiscalProfile.update({ where: { id: "default" }, data: { encryptedCredentials: good, credentialRevision: { increment: 1 } } });
+    await expireLease(first.id); await expireLease(second.id);
+    await runDteMaintenance(50);
+    for (const order of [first, second]) expect((await sales(order.id))[0]).toMatchObject({ status: "ISSUED" });
   });
 });

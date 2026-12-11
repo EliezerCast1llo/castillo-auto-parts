@@ -10,7 +10,8 @@ import { asRecord, dteFetch } from "./http";
  * Se guarda en memoria con un margen amplio y un 401 en recepcion fuerza uno nuevo.
  *
  * Tres credenciales incorrectas seguidas bloquean al usuario en Hacienda: un rechazo nunca se
- * reintenta solo.
+ * reintenta solo. Lo garantiza `guardLogin` (gateway.ts), que pausa la emision hasta que se
+ * guarden credenciales nuevas.
  *
  * Nunca registrar la contrasena ni el token.
  */

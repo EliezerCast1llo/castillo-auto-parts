@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dteGateway } from "./gateway";
-import { resetMockDte } from "./mock";
+import { mockDteGateway, resetMockDte } from "./mock";
 
 const CODE = "FF84E5DB-79C5-42CE-B415-EC510C53EFB5";
 const doc = (descripcion = "Filtro de aceite") => ({ identificacion: { codigoGeneracion: CODE }, cuerpoDocumento: [{ descripcion }] });
@@ -12,7 +12,8 @@ describe("mock gateway", () => {
   it("is selected by DTE_MODE and refused in manual mode", async () => {
     await expect(dteGateway("manual")).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     vi.stubEnv("DTE_MODE", "mock");
-    expect(await dteGateway()).toBe(await dteGateway("mock"));
+    // El simulador, con la guarda de login por delante.
+    expect((await dteGateway()).transmit).toBe(mockDteGateway.transmit);
   });
 
   it("signs readably and seals the same document with the same seal", async () => {
@@ -37,7 +38,7 @@ describe("mock gateway", () => {
   });
 
   it("refuses bad credentials like the real services", async () => {
-    const gateway = await dteGateway("mock");
+    const gateway = mockDteGateway;
     await expect(gateway.token({ environment: "test", nit: "x", apiPassword: "MOCK-BAD", revision: 0 })).rejects.toMatchObject({ code: "PROVIDER_REJECTED" });
     await expect(gateway.sign({ nit: "x", certPassword: "MOCK-BAD", dteJson: {} })).rejects.toMatchObject({ codigo: "803" });
   });

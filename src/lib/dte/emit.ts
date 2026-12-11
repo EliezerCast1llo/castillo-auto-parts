@@ -7,6 +7,7 @@ import { buildFactura, type FacturaLine } from "./builders/factura";
 import { DteBuildError, type DteEmisor } from "./builders/common";
 import { FORMA_PAGO, SCHEMA_VERSION, TIPO_DTE } from "./catalogs/codes";
 import { ambienteOf, dteError, dteMode, type DteEnvironment } from "./config";
+import { unsealDteCertificate } from "./certificate";
 import { unsealDteCredentials } from "./credentials";
 import type { DteEventType } from "./events";
 import { dteGateway, type DteGateway } from "./gateway";
@@ -190,7 +191,10 @@ async function work(invoiceId: string, profile: FiscalProfile, gateway: DteGatew
   if (!documento) {
     await db.invoiceDte.update({ where: { id: invoiceId }, data: { status: "SIGNING" } });
     try {
-      documento = await gateway.sign({ nit: auth.nit, certPassword: credentials.certPassword, dteJson: payload.payload as Record<string, unknown> });
+      documento = await gateway.sign({
+        nit: auth.nit, certPassword: credentials.certPassword, dteJson: payload.payload as Record<string, unknown>,
+        certificate: profile.encryptedCertificate ? unsealDteCertificate(profile.encryptedCertificate) : null,
+      });
     } catch (error) {
       await event(db, invoiceId, "sign_failed", { code: error instanceof OperationalError ? error.code : "INTERNAL_ERROR" });
       throw error;

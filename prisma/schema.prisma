@@ -552,6 +552,12 @@ model FiscalProfile {
   encryptedCredentials String?   @db.Text
   /// Sube con cada cambio de credenciales; forma parte de la llave del cache de tokens.
   credentialRevision   Int       @default(0)
+  /// Revision cuyas credenciales Hacienda rechazo: la emision espera credenciales nuevas.
+  authRejectedRevision Int?
+  authRejectedAt       DateTime?
+  /// XML del certificado de firma (`<NIT>.crt`) sellado con DTE_CREDENTIALS_KEY. Con el se
+  /// firma en proceso; sin el, en el firmador oficial (`DTE_FIRMADOR_URL`).
+  encryptedCertificate String?   @db.Text
   certificateExpiresAt DateTime?
   /// Solo se emite para ordenes pagadas desde este instante. Null: no se emite nada.
   /// Evita facturar de golpe el historial previo a la puesta en marcha.

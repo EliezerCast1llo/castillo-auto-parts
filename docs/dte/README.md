@@ -87,17 +87,41 @@ nunca los pide como condición.
 | Variable | Uso |
 |---|---|
 | `DTE_MODE` | `manual` (no emite), `mock` (simulado; prohibido en producción), `mh` (real). |
-| `DTE_FIRMADOR_URL` | URL del firmador. HTTPS, red privada de Railway, o `localhost` fuera de producción. |
+| `DTE_FIRMADOR_URL` | Solo si se firma con el contenedor oficial en vez de en proceso. HTTPS, red privada de Railway, o `localhost` fuera de producción. |
 | `DTE_CREDENTIALS_KEY` | Sella la contraseña de la API y la del certificado en `FiscalProfile`. 32+ caracteres. |
 | `DTE_PRODUCTION_ENABLED` | `true` para transmitir al ambiente productivo. Pruebas no la necesita. |
 
 Los hosts de Hacienda no son configurables: están fijos en `src/lib/dte/config.ts`.
 
-### Firmador
+### Firma
 
-Es el contenedor oficial `svfe/svfe-api-firmador`. Elige el certificado por NIT: el archivo
-`<NIT>.crt` que entrega Hacienda se monta en `/uploads`. El certificado nunca entra a git ni a
-la base; la contraseña de su llave privada viaja en cada petición.
+La tienda corre en Vercel, que no ejecuta contenedores. Por eso se firma **dentro de la app**
+(`src/lib/dte/signer.ts`) con el certificado que entrega Hacienda (`<NIT>.crt`).
+
+- El `.crt` no es un X.509: es un XML con la llave privada PKCS#8 en claro y el SHA-512 de su
+  contraseña. El archivo entero es el secreto. Se guarda sellado con `DTE_CREDENTIALS_KEY` en
+  `FiscalProfile.encryptedCertificate`, nunca en git ni en una variable de entorno, y no vuelve
+  al navegador. Antes de guardarlo se comprueba que sea del NIT del emisor y que abra con la
+  contraseña.
+- El resultado es idéntico, byte por byte, al del firmador oficial
+  `svfe/svfe-api-firmador:v20260316`: misma serialización (Jackson con pretty printer), mismo
+  JWS `RS512`, mismos errores (803 contraseña, 809 NIT). Lo comprueba
+  `src/lib/dte/signer.parity.test.ts` contra la imagen oficial.
+- Pruebas y producción usan certificados distintos: al cambiar de ambiente se carga el nuevo.
+
+Sin certificado cargado se usa el contenedor oficial en `DTE_FIRMADOR_URL` (desarrollo local o
+un servidor propio). Elige el certificado por NIT: el `<NIT>.crt` se monta en `/uploads` y la
+contraseña de la llave viaja en cada petición. No tiene autenticación: nunca exponerlo a
+internet.
+
+Paridad, con el contenedor levantado:
+
+```bash
+docker compose --profile fiscal up -d firmador
+DTE_FIRMADOR_PARITY_URL=http://127.0.0.1:8113 npx vitest run src/lib/dte/signer.parity.test.ts
+```
+
+Contenedor oficial en local:
 
 ```bash
 mkdir -p volumes/firmador/uploads   # copiar aquí <NIT>.crt
@@ -107,6 +131,14 @@ curl http://localhost:8113/firmardocumento/status
 
 El código 803 del firmador ("No existe llave publica para este nit") significa contraseña
 incorrecta **o** certificado ausente; solo el log del contenedor los distingue.
+
+### Credenciales rechazadas
+
+Hacienda bloquea al usuario después de tres contraseñas incorrectas seguidas. Cuando rechaza
+el login, el rechazo queda anotado contra la revisión de las credenciales
+(`FiscalProfile.authRejectedRevision`) y nadie vuelve a intentar: ni el cron ni los pagos.
+Los documentos quedan firmados y esperando. Al guardar credenciales nuevas sube la revisión y la
+emisión sigue sola. Una falla de red o un 5xx no cuenta como rechazo.
 
 ### Simulador
 
