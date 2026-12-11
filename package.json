@@ -18,7 +18,8 @@
     "db:seed": "prisma db seed",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "test:landing": "node scripts/run-landing-smoke.mjs"
+    "test:landing": "node scripts/run-landing-smoke.mjs",
+    "dte:pruebas": "tsx --conditions=react-server scripts/dte-pruebas.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.2",
