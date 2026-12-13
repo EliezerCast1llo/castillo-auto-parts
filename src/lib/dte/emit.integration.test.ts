@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { db } from "../db";
 import { officialSchemaErrors } from "./builders/official-schema";
 import { sealDteCredentials } from "./credentials";
-import { ensureOrderDte, runDteMaintenance } from "./emit";
+import { ensureOrderDte } from "./emit";
+import { runDteMaintenance } from "./maintenance";
 import { mockDteGateway, resetMockDte } from "./mock";
 
 const f = vi.hoisted(() => {
@@ -86,6 +87,36 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE emission", () => {
       resumen: { totalPagar: 29.48, totalIva: 3.39, pagos: [{ codigo: "03", referencia: `pay-${n}` }] },
       cuerpoDocumento: [{ descripcion: "Filtro de aceite", ventaGravada: 25.98 }, { descripcion: "Envío a domicilio", tipoItem: 2, ventaGravada: 3.5 }],
     });
+  });
+
+  it("issues a Comprobante de Crédito Fiscal when the buyer asked for one", async () => {
+    const order = await paidOrder();
+    await db.orderFiscalData.create({
+      data: {
+        orderId: order.id, requestedDocumentType: "03", receiverName: "Taller El Rápido, S.A. de C.V.", receiverDocumentType: "36",
+        receiverDocument: "06141503901023", receiverNrc: "987654", activityCode: "45201",
+        activityDescription: "Reparación mecánica de vehículos automotores",
+        departamento: "06", municipio: "22", distrito: "17", addressLine: "Boulevard de prueba #10",
+      },
+    });
+    await ensureOrderDte(order.orderNumber);
+    const [invoice] = await sales(order.id);
+    expect(invoice).toMatchObject({ status: "ISSUED", documentType: "03", schemaVersion: 4, receiverName: "Taller El Rápido, S.A. de C.V.", receiverDocument: "06141503901023" });
+    expect(invoice.controlNumber).toMatch(/^DTE-03-M001P001-0{14}1$/);
+    expect(officialSchemaErrors("v4/fe-ccf-v4.json", invoice.payloads[0].payload)).toEqual([]);
+    expect(invoice.payloads[0].payload).toMatchObject({
+      receptor: { nit: "06141503901023", nrc: "987654", correo: "maria@example.com" },
+      resumen: { totalGravada: 26.09, tributos: [{ codigo: "20", valor: 3.39 }], totalPagar: 29.48 },
+    });
+  });
+
+  it("does not downgrade an incomplete crédito fiscal to a Factura", async () => {
+    const order = await paidOrder();
+    await db.orderFiscalData.create({ data: { orderId: order.id, requestedDocumentType: "03", receiverName: "Sin datos" } });
+    await expect(ensureOrderDte(order.orderNumber)).resolves.toBeUndefined();
+    expect(await sales(order.id)).toHaveLength(0);
+    expect(await db.dteSequence.findUnique({ where: { documentType_establishmentCode_pointOfSaleCode: { documentType: "03", establishmentCode: "M001", pointOfSaleCode: "P001" } } }))
+      .toMatchObject({ nextValue: 2 });
   });
 
   it("is idempotent, also under concurrent calls", async () => {
@@ -186,6 +217,7 @@ describe.skipIf(!process.env.DATABASE_URL)("DTE emission", () => {
       await runDteMaintenance(50);
     }
     expect(logins).toHaveBeenCalledTimes(1);
+    expect(await db.dteAlert.count({ where: { code: "AUTH_REJECTED" } })).toBe(1);
     expect(await db.fiscalProfile.findUniqueOrThrow({ where: { id: "default" } })).toMatchObject({ authRejectedRevision: profile.credentialRevision, authRejectedAt: expect.any(Date) });
     // Firmados y esperando: nada se perdio.
     for (const order of [first, second]) {

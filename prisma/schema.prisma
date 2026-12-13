@@ -451,6 +451,14 @@ model InvoiceDte {
   mhResponse         Json?
   contingencyBatchId String?
   contingencyBatch   DteContingencyBatch? @relation(fields: [contingencyBatchId], references: [id])
+  /// Correo al receptor con el PDF y el JSON. Null: aun no se le entrego.
+  deliveredAt        DateTime?
+  /// Aviso al receptor de que el documento fue invalidado.
+  voidNoticeSentAt   DateTime?
+  /// Toma exclusiva mientras se envia un correo de este documento.
+  deliveryLease      DateTime?
+  /// Venta rechazada que se reemitio con otro documento: ya no es la venta viva de la orden.
+  supersededAt       DateTime?
   payloads           DtePayload[]
   events             DteEvent[]
   createdAt          DateTime             @default(now())
@@ -460,6 +468,7 @@ model InvoiceDte {
   @@index([status, attemptedAt])
   @@index([relatedInvoiceId])
   @@index([contingencyBatchId])
+  @@index([status, deliveredAt], map: "InvoiceDte_delivery_pending_idx")
 }
 
 /// El JSON exacto que se firmo y su JWS. Ambos son de escritura unica: reintentar
@@ -504,7 +513,8 @@ model DteSequence {
 
 model DteContingencyBatch {
   id                  String       @id @default(cuid())
-  /// EVENT_PENDING, LOT_PENDING, LOT_RECEIVED, PROCESSED, REJECTED.
+  /// EVENT_PENDING, LOT_PENDING, LOT_RECEIVED, PROCESSED, REJECTED. A lo sumo uno abierto
+  /// (indice parcial en SQL, ver migracion).
   status              String       @default("EVENT_PENDING")
   eventGenerationCode String       @unique
   eventPayload        Json
@@ -519,6 +529,10 @@ model DteContingencyBatch {
   outageStartedAt     DateTime
   outageEndedAt       DateTime
   lastMessage         String?
+  /// Sello del evento: desde aqui corren las 72 horas para transmitir los documentos.
+  eventSealedAt       DateTime?
+  /// Toma exclusiva mientras una ejecucion lo procesa.
+  lockedUntil         DateTime?
   invoices            InvoiceDte[]
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -526,44 +540,65 @@ model DteContingencyBatch {
   @@index([status])
 }
 
+/// Aviso fiscal para operaciones (correo y Telegram). El id es la llave que evita repetirlo.
+model DteAlert {
+  id             String    @id
+  /// Vocabulario cerrado en src/lib/dte/alerts.ts.
+  code           String
+  orderNumber    String?
+  detail         String?
+  emailSentAt    DateTime?
+  telegramSentAt DateTime?
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([createdAt])
+}
+
 /// Datos del emisor. Fila unica (id "default"). El certificado de firma nunca vive
 /// aqui: se monta como archivo en el servicio firmador.
 model FiscalProfile {
-  id                   String    @id @default("default")
-  legalName            String
-  tradeName            String?
-  nit                  String
-  nrc                  String
+  id                        String    @id @default("default")
+  legalName                 String
+  tradeName                 String?
+  nit                       String
+  nrc                       String
   /// CAT-019; debe coincidir con la tarjeta de IVA.
-  activityCode         String
-  activityDescription  String
+  activityCode              String
+  activityDescription       String
   /// CAT-012 / CAT-013 / CAT-008.
-  departamento         String
-  municipio            String
-  distrito             String
-  addressLine          String
-  phone                String
-  email                String
-  establishmentCode    String    @default("M001")
-  pointOfSaleCode      String    @default("P001")
+  departamento              String
+  municipio                 String
+  distrito                  String
+  addressLine               String
+  phone                     String
+  email                     String
+  establishmentCode         String    @default("M001")
+  pointOfSaleCode           String    @default("P001")
   /// "test" o "production".
-  environment          String    @default("test")
+  environment               String    @default("test")
   /// {apiPassword, certPassword} sellado con DTE_CREDENTIALS_KEY.
-  encryptedCredentials String?   @db.Text
+  encryptedCredentials      String?   @db.Text
   /// Sube con cada cambio de credenciales; forma parte de la llave del cache de tokens.
-  credentialRevision   Int       @default(0)
+  credentialRevision        Int       @default(0)
   /// Revision cuyas credenciales Hacienda rechazo: la emision espera credenciales nuevas.
-  authRejectedRevision Int?
-  authRejectedAt       DateTime?
+  authRejectedRevision      Int?
+  authRejectedAt            DateTime?
   /// XML del certificado de firma (`<NIT>.crt`) sellado con DTE_CREDENTIALS_KEY. Con el se
   /// firma en proceso; sin el, en el firmador oficial (`DTE_FIRMADOR_URL`).
-  encryptedCertificate String?   @db.Text
-  certificateExpiresAt DateTime?
+  encryptedCertificate      String?   @db.Text
+  certificateExpiresAt      DateTime?
+  /// Ultimo cambio de la contrasena de la API: Hacienda la vence cada 90 dias.
+  apiPasswordChangedAt      DateTime?
   /// Solo se emite para ordenes pagadas desde este instante. Null: no se emite nada.
   /// Evita facturar de golpe el historial previo a la puesta en marcha.
-  issueOrdersPaidFrom  DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  issueOrdersPaidFrom       DateTime?
+  /// Quien realiza los eventos de invalidacion: nombre y documento (CAT-022) que exige Hacienda.
+  eventResponsibleName      String?
+  eventResponsibleDocType   String?
+  eventResponsibleDocNumber String?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 }
 
 /// Lo que el cliente pidio y declaro en el checkout. Es una foto: no cambia aunque

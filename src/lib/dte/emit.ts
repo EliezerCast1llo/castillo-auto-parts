@@ -1,8 +1,10 @@
 import "server-only";
-import { Prisma, type FiscalProfile, type InvoiceStatus } from "@prisma/client";
+import { Prisma, type DteKind, type DtePayloadKind, type FiscalProfile, type InvoiceStatus } from "@prisma/client";
 import { db } from "../db";
 import { logError, observeOperation } from "../logger";
+import { queueDteAlert } from "./alerts";
 import { OperationalError } from "../operational-error";
+import { buildCcf } from "./builders/ccf";
 import { buildFactura, type FacturaLine } from "./builders/factura";
 import { DteBuildError, type DteEmisor } from "./builders/common";
 import { FORMA_PAGO, SCHEMA_VERSION, TIPO_DTE } from "./catalogs/codes";
@@ -21,7 +23,7 @@ import type { DteReceptionResult } from "./transmit";
  *
  * `ensureOrderDte` es idempotente y nunca lanza: corre despues de confirmar el pago y un
  * fallo fiscal no puede afectar la respuesta al proveedor de pagos ni el estado de la orden.
- * Lo que quede a medias lo retoma `runDteMaintenance` desde el cron.
+ * Lo que quede a medias lo retoma `runDteMaintenance` (maintenance.ts) desde el cron.
  *
  * Garantias:
  * - Una sola venta viva por orden (indice parcial en la base).
@@ -31,9 +33,9 @@ import type { DteReceptionResult } from "./transmit";
  */
 
 /** Tiempo tras el cual un intento sin terminar se considera abandonado y puede retomarse. */
-const LEASE_MS = 2 * 60_000;
-const IN_FLIGHT: InvoiceStatus[] = ["DRAFT", "SIGNING", "TRANSMITTING"];
-const PAID_ORDER_STATUSES = ["PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED"] as const;
+export const LEASE_MS = 2 * 60_000;
+export const IN_FLIGHT: InvoiceStatus[] = ["DRAFT", "SIGNING", "TRANSMITTING"];
+export const PAID_ORDER_STATUSES = ["PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED"] as const;
 
 /**
  * Wompi no distingue debito de credito en lo que guardamos: se declara tarjeta de credito.
@@ -43,11 +45,11 @@ const CARD_PAYMENT_CODE = FORMA_PAGO.TARJETA_CREDITO;
 
 const orderInclude = {
   items: true, payment: true, fiscalData: true,
-  invoices: { where: { kind: "SALE", status: { not: "VOIDED" } }, include: { payloads: true } },
+  invoices: { where: { kind: "SALE", status: { not: "VOIDED" }, supersededAt: null }, include: { payloads: true } },
 } satisfies Prisma.OrderInclude;
 type OrderForDte = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
-function emisorOf(profile: FiscalProfile): DteEmisor {
+export function emisorOf(profile: FiscalProfile): DteEmisor {
   return {
     legalName: profile.legalName, tradeName: profile.tradeName, nit: profile.nit, nrc: profile.nrc,
     activityCode: profile.activityCode, activityDescription: profile.activityDescription,
@@ -57,7 +59,7 @@ function emisorOf(profile: FiscalProfile): DteEmisor {
   };
 }
 
-const environmentOf = (profile: FiscalProfile): DteEnvironment => profile.environment === "production" ? "production" : "test";
+export const environmentOf = (profile: FiscalProfile): DteEnvironment => profile.environment === "production" ? "production" : "test";
 
 /** Datos de relleno que el checkout pone cuando el perfil del cliente esta incompleto. */
 const placeholder = (value: string) => ["Cliente", "00000000"].includes(value.trim());
@@ -74,14 +76,14 @@ function facturaLines(order: OrderForDte): FacturaLine[] {
   return lines;
 }
 
-async function event(tx: Prisma.TransactionClient | typeof db, invoiceId: string, type: DteEventType, detail?: Prisma.InputJsonValue) {
+export async function dteEvent(tx: Prisma.TransactionClient | typeof db, invoiceId: string, type: DteEventType, detail?: Prisma.InputJsonValue) {
   await tx.dteEvent.create({ data: { invoiceId, type, ...(detail === undefined ? {} : { detail }) } });
 }
 
 /** Crea el borrador con su correlativo y su JSON. Null si otra ejecucion lo creo primero. */
 async function createDraft(order: OrderForDte, profile: FiscalProfile) {
   const requested = order.fiscalData?.requestedDocumentType ?? TIPO_DTE.FACTURA;
-  if (requested !== TIPO_DTE.FACTURA) throw new DteBuildError("document type not supported yet");
+  if (requested !== TIPO_DTE.FACTURA && requested !== TIPO_DTE.CCF) throw new DteBuildError("document type not supported");
   const environment = environmentOf(profile);
   const emisor = emisorOf(profile);
   const fiscal = order.fiscalData;
@@ -93,22 +95,36 @@ async function createDraft(order: OrderForDte, profile: FiscalProfile) {
       const numeroControl = buildNumeroControl({ tipoDte: requested, establishmentCode: profile.establishmentCode, pointOfSaleCode: profile.pointOfSaleCode, correlative });
       const codigoGeneracion = newCodigoGeneracion();
       const receiverName = fiscal?.receiverName ?? (placeholder(order.customerName) ? null : order.customerName);
-      const payload = buildFactura({
+      const phone = fiscal?.phone ?? (placeholder(order.customerPhone) ? null : order.customerPhone);
+      const email = fiscal?.email ?? order.customerEmail;
+      const address = fiscal?.departamento && fiscal.municipio && fiscal.distrito && fiscal.addressLine
+        ? { departamento: fiscal.departamento, municipio: fiscal.municipio, distrito: fiscal.distrito, complemento: fiscal.addressLine }
+        : null;
+      const shared = {
         ambiente: ambienteOf(environment), numeroControl, codigoGeneracion, issuedAt: new Date(), emisor,
-        receptor: {
-          name: receiverName,
-          documentType: fiscal?.receiverDocumentType ?? null,
-          document: fiscal?.receiverDocument ?? null,
-          phone: fiscal?.phone ?? (placeholder(order.customerPhone) ? null : order.customerPhone),
-          email: fiscal?.email ?? order.customerEmail,
-          address: fiscal?.departamento && fiscal.municipio && fiscal.distrito && fiscal.addressLine
-            ? { departamento: fiscal.departamento, municipio: fiscal.municipio, distrito: fiscal.distrito, complemento: fiscal.addressLine }
-            : null,
-        },
         lines: facturaLines(order),
         totalCents: order.totalCents,
         payment: { code: CARD_PAYMENT_CODE, reference: order.payment?.externalPaymentId ?? order.orderNumber },
-      });
+      };
+      let payload: object;
+      if (requested === TIPO_DTE.CCF) {
+        // El checkout valida estos datos; si faltan, la orden no puede salir como credito fiscal.
+        if (!fiscal?.receiverDocument || !fiscal.receiverNrc || !receiverName || !fiscal.activityCode || !fiscal.activityDescription || !address) {
+          throw new DteBuildError("taxpayer data is incomplete for a CCF");
+        }
+        payload = buildCcf({
+          ...shared,
+          receptor: {
+            nit: fiscal.receiverDocument, nrc: fiscal.receiverNrc, name: receiverName,
+            activityCode: fiscal.activityCode, activityDescription: fiscal.activityDescription, address, phone, email,
+          },
+        });
+      } else {
+        payload = buildFactura({
+          ...shared,
+          receptor: { name: receiverName, documentType: fiscal?.receiverDocumentType ?? null, document: fiscal?.receiverDocument ?? null, phone, email, address },
+        });
+      }
       const invoice = await tx.invoiceDte.create({
         data: {
           orderId: order.id, kind: "SALE", status: "DRAFT", documentType: requested, schemaVersion: SCHEMA_VERSION[requested],
@@ -118,7 +134,7 @@ async function createDraft(order: OrderForDte, profile: FiscalProfile) {
           payloads: { create: { kind: "ORIGINAL", payload: payload as unknown as Prisma.InputJsonValue } },
         },
       });
-      await event(tx, invoice.id, "created", { numeroControl });
+      await dteEvent(tx, invoice.id, "created", { numeroControl });
       return invoice.id;
     });
   } catch (error) {
@@ -143,79 +159,142 @@ async function claim(invoiceId: string) {
   return taken.count === 1;
 }
 
-function verdictJson(result: DteReceptionResult): Prisma.InputJsonValue {
+function verdictJson(result: DteReceptionResult, via: DtePayloadKind): Prisma.InputJsonValue {
   return {
     outcome: result.outcome, estado: result.estado ?? null, codigoMsg: result.codigoMsg ?? null,
     descripcionMsg: result.descripcionMsg ?? null, observaciones: result.observaciones ?? [],
     fhProcesamiento: result.fhProcesamiento ?? null, attempts: result.attempts,
+    // Cual de los dos JSON firmados sello Hacienda: el normal o su variante de contingencia.
+    via,
   };
 }
 
-async function settle(invoiceId: string, result: DteReceptionResult, source: "transmit_result" | "reconcile_consulta") {
+export type SettleInput = { id: string; kind: DteKind; relatedInvoiceId: string | null };
+export type SettleSource = "transmit_result" | "reconcile_consulta" | "contingency_lot_result";
+
+/**
+ * Registra el veredicto de Hacienda. Solo cambia un documento que siga en uno de los estados
+ * `from`: un sello ya registrado nunca se pisa. Devuelve true si el documento quedo sellado
+ * por esta llamada.
+ */
+export async function settleDte(
+  invoice: SettleInput, result: DteReceptionResult, source: SettleSource,
+  options: { from?: InvoiceStatus[]; via?: DtePayloadKind } = {},
+): Promise<boolean> {
+  const from = options.from ?? IN_FLIGHT;
+  const via = options.via ?? "ORIGINAL";
   const sealed = result.outcome === "processed" || result.outcome === "processed_with_observations";
-  await db.$transaction(async (tx) => {
-    // Solo un documento en vuelo cambia de estado: un sello ya registrado no se pisa.
+  return db.$transaction(async (tx) => {
     const updated = await tx.invoiceDte.updateMany({
-      where: { id: invoiceId, status: { in: IN_FLIGHT } },
+      where: { id: invoice.id, status: { in: from } },
       data: sealed
         ? {
             status: result.outcome === "processed" ? "ISSUED" : "ISSUED_WITH_OBSERVATIONS",
             receptionSeal: result.selloRecibido ?? null,
             issuedAt: parseMhDateTime(result.fhProcesamiento) ?? new Date(),
-            mhResponse: verdictJson(result), errorMessage: null, lastErrorCode: null,
+            mhResponse: verdictJson(result, via), errorMessage: null, lastErrorCode: null,
           }
         : result.outcome === "rejected"
-          ? { status: "REJECTED", mhResponse: verdictJson(result), errorMessage: (result.descripcionMsg ?? "RECHAZADO").slice(0, 500), lastErrorCode: "PROVIDER_REJECTED" }
+          ? { status: "REJECTED", mhResponse: verdictJson(result, via), errorMessage: (result.descripcionMsg ?? "RECHAZADO").slice(0, 500), lastErrorCode: "PROVIDER_REJECTED" }
           // Sin respuesta: queda en vuelo para que el cron consulte y reintente.
-          : { status: "TRANSMITTING", mhResponse: verdictJson(result), lastErrorCode: "PROVIDER_UNAVAILABLE" },
+          : { status: "TRANSMITTING", mhResponse: verdictJson(result, via), lastErrorCode: "PROVIDER_UNAVAILABLE" },
     });
-    if (updated.count) await event(tx, invoiceId, source, verdictJson(result));
+    if (!updated.count) return false;
+    await dteEvent(tx, invoice.id, source, verdictJson(result, via));
+    if (result.outcome === "rejected") {
+      const row = await tx.invoiceDte.findUnique({ where: { id: invoice.id }, select: { order: { select: { orderNumber: true } } } });
+      await queueDteAlert(tx, {
+        id: `rejected:${invoice.id}`, code: "DTE_REJECTED", orderNumber: row?.order.orderNumber ?? null,
+        detail: `${invoice.kind}: ${result.codigoMsg ?? ""} ${result.descripcionMsg ?? ""}`.trim(),
+      });
+    }
+    if (invoice.kind !== "INVALIDATION" || !invoice.relatedInvoiceId || result.outcome === "unreachable") return sealed;
+    // La invalidacion decide la suerte del documento original: sellada lo anula; rechazada
+    // lo deja como estaba, porque para Hacienda conserva su validez.
+    const target = await tx.invoiceDte.findUnique({ where: { id: invoice.relatedInvoiceId }, select: { status: true, statusBeforeVoid: true } });
+    if (target?.status !== "VOID_PENDING") return sealed;
+    await tx.invoiceDte.update({
+      where: { id: invoice.relatedInvoiceId },
+      data: sealed ? { status: "VOIDED" } : { status: target.statusBeforeVoid ?? "ISSUED", statusBeforeVoid: null },
+    });
+    await dteEvent(tx, invoice.relatedInvoiceId, "void_result", { outcome: result.outcome, invalidationId: invoice.id });
+    return sealed;
   });
-  return sealed;
+}
+
+/**
+ * Un rechazo sobre un documento que ya se habia enviado antes puede ser solo "duplicado": el
+ * primer envio si llego y Hacienda lo sello. Antes de darlo por rechazado se consulta; el
+ * sello, si existe, manda.
+ */
+export async function sealBehindRejection(
+  gateway: DteGateway, target: Parameters<DteGateway["consult"]>[0], result: DteReceptionResult,
+): Promise<DteReceptionResult | null> {
+  if (result.outcome !== "rejected") return null;
+  const known = await gateway.consult(target);
+  return known?.selloRecibido ? known : null;
+}
+
+/** Credenciales y destino de las llamadas a Hacienda para el perfil vigente. */
+export function dteAccess(profile: FiscalProfile) {
+  const environment = environmentOf(profile);
+  const credentials = unsealDteCredentials(profile.encryptedCredentials);
+  const nit = profile.nit.replace(/\D/g, "");
+  return {
+    environment, nit, certPassword: credentials.certPassword,
+    certificate: profile.encryptedCertificate ? unsealDteCertificate(profile.encryptedCertificate) : null,
+    auth: { environment, nit, apiPassword: credentials.apiPassword, revision: profile.credentialRevision },
+  };
 }
 
 async function work(invoiceId: string, profile: FiscalProfile, gateway: DteGateway) {
   if (!(await claim(invoiceId))) return;
   const invoice = await db.invoiceDte.findUniqueOrThrow({ where: { id: invoiceId }, include: { payloads: { where: { kind: "ORIGINAL" } } } });
   const payload = invoice.payloads[0];
-  if (!payload || !invoice.generationCode || !invoice.documentType || !invoice.schemaVersion) throw dteError();
+  if (!payload || !invoice.generationCode || !invoice.schemaVersion) throw dteError();
+  if (invoice.kind !== "INVALIDATION" && !invoice.documentType) throw dteError();
   // El documento se firmo para un ambiente: nunca se transmite a otro.
   const environment = environmentOf(profile);
   if (invoice.environment !== ambienteOf(environment)) throw dteError();
 
-  const credentials = unsealDteCredentials(profile.encryptedCredentials);
-  const auth = { environment, nit: profile.nit.replace(/\D/g, ""), apiPassword: credentials.apiPassword, revision: profile.credentialRevision };
-  const target = { environment, nitEmisor: auth.nit, tipoDte: invoice.documentType, codigoGeneracion: invoice.generationCode };
+  const { auth, certPassword, certificate } = dteAccess(profile);
 
   let documento = payload.signedDocument;
   if (!documento) {
     await db.invoiceDte.update({ where: { id: invoiceId }, data: { status: "SIGNING" } });
     try {
-      documento = await gateway.sign({
-        nit: auth.nit, certPassword: credentials.certPassword, dteJson: payload.payload as Record<string, unknown>,
-        certificate: profile.encryptedCertificate ? unsealDteCertificate(profile.encryptedCertificate) : null,
-      });
+      documento = await gateway.sign({ nit: auth.nit, certPassword, certificate, dteJson: payload.payload as Record<string, unknown> });
     } catch (error) {
-      await event(db, invoiceId, "sign_failed", { code: error instanceof OperationalError ? error.code : "INTERNAL_ERROR" });
+      await dteEvent(db, invoiceId, "sign_failed", { code: error instanceof OperationalError ? error.code : "INTERNAL_ERROR" });
       throw error;
     }
     await db.dtePayload.update({ where: { id: payload.id }, data: { signedDocument: documento, signedAt: new Date() } });
-    await event(db, invoiceId, "signed");
+    await dteEvent(db, invoiceId, "signed");
   }
 
   const token = await gateway.token(auth);
   const alreadySent = invoice.status === "TRANSMITTING";
   await db.invoiceDte.update({ where: { id: invoiceId }, data: { status: "TRANSMITTING" } });
+  if (invoice.kind === "INVALIDATION") {
+    // El evento se reenvia tal cual, con su mismo codigo: Hacienda no ofrece consulta de eventos.
+    await settleDte(invoice, await gateway.invalidate({ environment, token, version: invoice.schemaVersion, documento }), "transmit_result");
+    return;
+  }
+  // Factura, CCF, nota de credito y Evento de Retorno (CAT-002 codigo 18) entran por recepcion.
+  const target = { environment, nitEmisor: auth.nit, tipoDte: invoice.documentType ?? "", codigoGeneracion: invoice.generationCode };
   if (alreadySent) {
     // Un intento anterior pudo haber llegado: preguntar antes de volver a enviar.
     const known = await gateway.consult({ ...target, token });
-    if (known?.selloRecibido) { await settle(invoiceId, known, "reconcile_consulta"); return; }
+    if (known?.selloRecibido) { await settleDte(invoice, known, "reconcile_consulta"); return; }
   }
   const result = await gateway.transmit({
     ...target, token, version: invoice.schemaVersion, documento,
     refreshToken: () => gateway.token({ ...auth, forceRefresh: true }),
   });
-  await settle(invoiceId, result, "transmit_result");
+  // Reenviado al menos una vez: un rechazo puede esconder el sello del primer envio.
+  const late = alreadySent || result.attempts > 1 ? await sealBehindRejection(gateway, { ...target, token }, result) : null;
+  if (late) await settleDte(invoice, late, "reconcile_consulta");
+  else await settleDte(invoice, result, "transmit_result");
 }
 
 async function fail(invoiceId: string | null, error: unknown) {
@@ -227,7 +306,8 @@ async function fail(invoiceId: string | null, error: unknown) {
   } catch { /* El cron vuelve a intentarlo. */ }
 }
 
-export async function ensureOrderDte(orderNumber: string): Promise<void> {
+/** `gateway` solo para la herramienta de pruebas minimas (ver `test-suite.ts`). */
+export async function ensureOrderDte(orderNumber: string, options: { gateway?: DteGateway } = {}): Promise<void> {
   let invoiceId: string | null = null;
   try {
     if (dteMode() === "manual") return;
@@ -242,7 +322,7 @@ export async function ensureOrderDte(orderNumber: string): Promise<void> {
 
       invoiceId = order.invoices[0]?.id ?? await createDraft(order, profile);
       if (!invoiceId) return;
-      await work(invoiceId, profile, await dteGateway());
+      await work(invoiceId, profile, options.gateway ?? await dteGateway());
     });
   } catch (error) {
     try { await fail(invoiceId, error); } catch { /* Nunca hacia el camino de pago. */ }
@@ -250,30 +330,18 @@ export async function ensureOrderDte(orderNumber: string): Promise<void> {
 }
 
 /**
- * Barrido del cron: retoma documentos en vuelo cuyo intento caduco y ordenes pagadas que
- * quedaron sin documento (por ejemplo, si el proceso murio justo despues del pago).
+ * Retoma un documento que no es la venta de una orden: una invalidacion, nota de credito o
+ * retorno ya creado por `createReversalDraft`. Igual que `ensureOrderDte`, nunca lanza.
  */
-export async function runDteMaintenance(limit = 5): Promise<void> {
+export async function resumeDte(invoiceId: string): Promise<void> {
   try {
     if (dteMode() === "manual") return;
-    const profile = await db.fiscalProfile.findUnique({ where: { id: "default" }, select: { issueOrdersPaidFrom: true } });
-    if (!profile?.issueOrdersPaidFrom) return;
-    const stale = new Date(Date.now() - LEASE_MS);
-    const pending = await db.invoiceDte.findMany({
-      where: { kind: "SALE", status: { in: IN_FLIGHT }, OR: [{ attemptedAt: null }, { attemptedAt: { lt: stale } }] },
-      select: { order: { select: { orderNumber: true } } }, orderBy: { attemptedAt: "asc" }, take: limit,
+    await observeOperation("dte_issue", async () => {
+      const profile = await db.fiscalProfile.findUnique({ where: { id: "default" } });
+      if (!profile) throw dteError("CONFIG_MISSING");
+      await work(invoiceId, profile, await dteGateway());
     });
-    const missing = await db.order.findMany({
-      where: {
-        status: { in: [...PAID_ORDER_STATUSES] }, payment: { status: "PAID" }, paidAt: { gte: profile.issueOrdersPaidFrom, lt: stale },
-        invoices: { none: { kind: "SALE" } },
-      },
-      select: { orderNumber: true }, orderBy: { paidAt: "asc" }, take: limit,
-    });
-    for (const orderNumber of new Set([...pending.map((row) => row.order.orderNumber), ...missing.map((row) => row.orderNumber)])) {
-      await ensureOrderDte(orderNumber);
-    }
   } catch (error) {
-    await logError({ context: "dte_reconcile", outcome: "failed" }, error);
+    try { await fail(invoiceId, error); } catch { /* Nunca hacia quien llama. */ }
   }
 }

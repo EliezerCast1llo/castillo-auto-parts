@@ -20,6 +20,9 @@ function createResendProvider(): EmailProvider {
           subject: message.subject,
           html: message.html,
           text: message.text,
+          ...(message.attachments?.length
+            ? { attachments: message.attachments.map((file) => ({ filename: file.filename, content: file.content, contentType: file.contentType })) }
+            : {}),
         }, { idempotencyKey: message.idempotencyKey, ...(message.signal ? { signal: message.signal } : {}) });
 
         if (result.error) {

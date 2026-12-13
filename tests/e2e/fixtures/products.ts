@@ -62,6 +62,25 @@ export const PRODUCT_CLAIMS = {
       use: "consumes-stock",
     },
   },
+  "fiscal-document.spec.ts": {
+    invoice: {
+      sku: "MOCK-OIL-5W30-1Q",
+      slug: "aceite-5w30-sintetico-1qt",
+      use: "consumes-stock",
+    },
+    taxCredit: {
+      sku: "MOCK-OIL-10W40-1Q",
+      slug: "aceite-10w40-semi-sintetico-1qt",
+      use: "consumes-stock",
+    },
+  },
+  "fiscal-reversal.spec.ts": {
+    invalidatedSale: {
+      sku: "MOCK-CAB-ELA",
+      slug: "filtro-cabina-hyundai-elantra",
+      use: "consumes-stock",
+    },
+  },
   "i18n.spec.ts": {
     cartAndCheckout: {
       sku: "MOCK-BRK-SEN-F",
