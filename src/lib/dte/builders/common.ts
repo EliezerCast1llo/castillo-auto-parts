@@ -118,3 +118,20 @@ export function emisorBlock(emisor: DteEmisor) {
     codPuntoVenta: emisor.pointOfSaleCode,
   };
 }
+
+/**
+ * Variante de contingencia de un documento ya construido: el mismo JSON, con el mismo codigo
+ * de generacion y numero de control, declarado en modelo diferido y transmision por
+ * contingencia (Manual Funcional v2.0, seccion VIII). Es lo unico que cambia; Hacienda
+ * compara estos campos contra el evento de contingencia que informa el documento.
+ */
+export function contingencyVariant<T extends { identificacion: Record<string, unknown> }>(
+  document: T, contingency: { type: 1 | 2 | 3 | 4 | 5; reason: string | null },
+): T {
+  const motivoContin = clip(contingency.reason, 500);
+  if (contingency.type === 5 && !motivoContin) throw new DteBuildError("contingency type 5 needs a reason");
+  return {
+    ...document,
+    identificacion: { ...document.identificacion, tipoModelo: 2, tipoOperacion: 2, tipoContingencia: contingency.type, motivoContin },
+  };
+}

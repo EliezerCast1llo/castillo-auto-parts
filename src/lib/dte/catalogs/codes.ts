@@ -4,7 +4,7 @@
  */
 
 /** CAT-002 Tipo de documento. */
-export const TIPO_DTE = { FACTURA: "01", CCF: "03", NOTA_CREDITO: "05" } as const;
+export const TIPO_DTE = { FACTURA: "01", CCF: "03", NOTA_CREDITO: "05", RETORNO: "18" } as const;
 export type TipoDte = (typeof TIPO_DTE)[keyof typeof TIPO_DTE];
 
 /** Version del JSON Schema 2.0 por documento o evento (docs/dte/oficial/json-schemas). */
@@ -17,6 +17,12 @@ export const SCHEMA_VERSION = {
   RETORNO: 1,
 } as const;
 
+/**
+ * Version que acompana al envio de un lote (`POST /fesv/recepcionlote`). El paquete oficial no
+ * trae un esquema de lotes; el Manual Tecnologico v2.0 muestra `version: 1` en su ejemplo.
+ */
+export const LOT_VERSION = 1;
+
 /** CAT-005 Tipo de contingencia. El 5 exige explicar el motivo (hasta 500 caracteres). */
 export const TIPO_CONTINGENCIA = {
   MH_NO_DISPONIBLE: 1,
@@ -25,6 +31,12 @@ export const TIPO_CONTINGENCIA = {
   FALLA_ENERGIA_EMISOR: 4,
   OTRO: 5,
 } as const;
+
+/** CAT-007 Tipo de generacion del documento relacionado. */
+export const TIPO_GENERACION = { FISICO: 1, ELECTRONICO: 2 } as const;
+
+/** CAT-009 Tipo de establecimiento, segun la letra del codigo de establecimiento. */
+export const TIPO_ESTABLECIMIENTO: Record<string, string> = { S: "01", M: "02", B: "04", P: "07" };
 
 /** CAT-011 Tipo de item. */
 export const TIPO_ITEM = { BIENES: 1, SERVICIOS: 2, AMBOS: 3, OTROS_TRIBUTOS: 4 } as const;

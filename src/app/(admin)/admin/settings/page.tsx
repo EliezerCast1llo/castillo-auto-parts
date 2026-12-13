@@ -1,4 +1,5 @@
 import { MapPin } from "lucide-react";
+import Link from "next/link";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { SiteHeader } from "@/components/site-header";
 import { requireAdminRole } from "@/lib/admin-auth";
@@ -45,7 +46,12 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
                 Configura el retiro en bodega y la promoción de envío nacional. El costo de paquetería lo absorbe la tienda cuando la promoción está activa.
               </p>
             </div>
-            <AdminNav active="settings" user={adminUser} />
+            <div className="flex flex-col gap-3 sm:items-end">
+              <AdminNav active="settings" user={adminUser} />
+              <Link className="text-sm font-semibold text-primary underline" href="/admin/settings/fiscal">
+                Perfil fiscal (facturación electrónica)
+              </Link>
+            </div>
           </div>
         </section>
 

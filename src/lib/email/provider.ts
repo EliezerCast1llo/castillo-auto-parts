@@ -1,4 +1,11 @@
+export type EmailAttachment = {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+};
+
 export type EmailMessage = {
+  attachments?: EmailAttachment[];
   idempotencyKey?: string;
   signal?: AbortSignal;
   from: string;

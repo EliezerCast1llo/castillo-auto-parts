@@ -74,6 +74,13 @@ export const PRODUCT_CLAIMS = {
       use: "consumes-stock",
     },
   },
+  "fiscal-reversal.spec.ts": {
+    invalidatedSale: {
+      sku: "MOCK-CAB-ELA",
+      slug: "filtro-cabina-hyundai-elantra",
+      use: "consumes-stock",
+    },
+  },
   "i18n.spec.ts": {
     cartAndCheckout: {
       sku: "MOCK-BRK-SEN-F",

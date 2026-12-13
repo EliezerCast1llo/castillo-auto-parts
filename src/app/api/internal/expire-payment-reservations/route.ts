@@ -1,5 +1,5 @@
 import { runBoxfulMaintenance } from "@/lib/boxful/alerts";
-import { runDteMaintenance } from "@/lib/dte/emit";
+import { runDteMaintenance } from "@/lib/dte/maintenance";
 import { checkPendingPaymentBacklog } from "@/lib/pending-payment-monitoring";
 import { logError, logInfo, observeOperation } from "@/lib/logger";
 import { timingSafeEqual } from "node:crypto";

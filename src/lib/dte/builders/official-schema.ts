@@ -9,8 +9,10 @@ import addFormats from "ajv-formats";
  * pero incumplirlo es rechazo seguro.
  */
 // `multipleOfPrecision`: 11.3 / 0.01 no es entero en coma flotante, y los esquemas usan
-// `multipleOf` 0.01 y 0.00000001 en todos los montos.
-const ajv = new Ajv({ allErrors: true, strict: false, multipleOfPrecision: 8 });
+// `multipleOf` 0.01 y 0.00000001 en todos los montos. La tolerancia es sobre el cociente:
+// 1e-6 absorbe el error de dividir entre 0.00000001 (4.02654867 da 402654867.00000006) y
+// sigue detectando un decimal de mas, que desvia el cociente en 0.1 o mas.
+const ajv = new Ajv({ allErrors: true, strict: false, multipleOfPrecision: 6 });
 addFormats(ajv);
 
 export function officialSchemaErrors(schemaPath: string, document: unknown): string[] {
