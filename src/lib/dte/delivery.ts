@@ -7,6 +7,7 @@ import { logError } from "../logger";
 import { localErrorCode } from "../monitoring-event";
 import { dteEvent } from "./emit";
 import { renderDtePdf } from "./pdf";
+import { TEST_SUITE_PREFIX } from "./test-suite-data";
 import { DELIVERABLE_KINDS, deliverableFileName, loadDeliverable, receiverJson, type DteDeliverable } from "./representation";
 
 /**
@@ -137,7 +138,8 @@ export async function deliverPendingDtes(limit = 5, now = new Date()): Promise<v
   const profile = await db.fiscalProfile.findUnique({ where: { id: "default" }, select: { issueOrdersPaidFrom: true } });
   if (!profile?.issueOrdersPaidFrom) return;
   const since = { createdAt: { gte: profile.issueOrdersPaidFrom } };
-  const kinds = { kind: { in: [...DELIVERABLE_KINDS] } };
+  // Las ordenes sinteticas de las pruebas minimas no tienen a quien entregar.
+  const kinds = { kind: { in: [...DELIVERABLE_KINDS] }, order: { orderNumber: { not: { startsWith: TEST_SUITE_PREFIX } } } };
   const pending = await db.invoiceDte.findMany({
     where: { ...since, ...kinds, deliveredAt: null, status: { in: ["ISSUED", "ISSUED_WITH_OBSERVATIONS", "VOID_PENDING"] }, receptionSeal: { not: null } },
     select: { id: true }, orderBy: { issuedAt: "asc" }, take: limit,

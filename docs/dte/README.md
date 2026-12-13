@@ -5,7 +5,7 @@ Crédito Fiscal (03), invalidación, Nota de Crédito (05), Evento de Retorno, c
 avisos a operaciones construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
 todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: la herramienta para las pruebas mínimas de Hacienda.
+Falta: la acreditación (correr las pruebas mínimas contra Hacienda y pasar a producción).
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
 (Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
@@ -379,4 +379,34 @@ el panel.
 2. Códigos de establecimiento y punto de venta.
 3. Autorización en línea como emisor de DTE y certificado de firma electrónica.
 4. Solicitud de ingreso al ambiente para pruebas.
-5. Correr las pruebas mínimas; con la aprobación llegan certificado y credenciales productivas.
+5. Correr las pruebas mínimas (ver abajo); con la aprobación llegan certificado y credenciales
+   productivas.
+
+## Pruebas mínimas
+
+Hacienda da dos meses desde el ingreso al ambiente de pruebas, y solo cuentan los documentos
+con sello. `npm run dte:pruebas` (`src/lib/dte/test-suite.ts`) los emite:
+
+- Crea órdenes sintéticas (`PRUEBA-MH-…`) ya entregadas, con productos, cantidades, envío y
+  receptores variados (consumidor anónimo, con DUI, con DUI y dirección). El receptor de los CCF
+  es el propio emisor: un contribuyente que Hacienda conoce.
+- Las emite por la misma ruta que una venta: `ensureOrderDte`, y para notas de crédito,
+  invalidaciones y retornos `createReversalDraft` + `resumeDte`.
+- Contingencia: cinco grupos de dos facturas firmadas que "no llegan" (la transmisión se
+  simula caída), cada uno con su evento y su lote, por el mismo `drainContingency` del cron.
+  Esas facturas cuentan para las 90.
+- Cada corrida completa lo que falta y se puede interrumpir. `--maximo N` limita los documentos
+  nuevos; `--reporte` solo escribe el reporte. Tres rechazos seguidos la detienen.
+- Reporte CSV (`dte-pruebas-AAAA-MM-DD.csv`, o `--salida`): orden, tipo, estado, número de
+  control, código de generación, sello y mensaje de rechazo.
+- Se niega si el perfil fiscal está en producción, si `DTE_MODE=manual`, o si faltan
+  credenciales, fecha de arranque o responsable de eventos.
+- A las órdenes sintéticas no se les envía correo ni aparecen pendientes en bodega.
+- No cubre "Operaciones Especiales": esta tienda no las hace. Confirmar con Hacienda si igual
+  se exigen.
+
+Se corre en una máquina con acceso a la base del ambiente de pruebas:
+
+```sh
+DTE_MODE=mh DATABASE_URL=… DTE_CREDENTIALS_KEY=… npm run dte:pruebas -- --maximo 20
+```

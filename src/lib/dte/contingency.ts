@@ -61,11 +61,17 @@ type Access = ReturnType<typeof dteAccess>;
  * Pasa a contingencia los documentos firmados que Hacienda no recibio: sin respuesta, con al
  * menos un reintento del cron y ya fuera de la toma de quien los estaba transmitiendo.
  */
-export async function markContingency(now = new Date(), limit = 50): Promise<number> {
+export async function markContingency(now = new Date(), limit = 50, only?: string[]): Promise<number> {
+  // `only`: la herramienta de pruebas minimas marca ya los documentos que envio sin conexion.
+  const ready = only
+    ? { id: { in: only } }
+    : {
+        attempts: { gte: 2 },
+        createdAt: { lt: new Date(now.getTime() - CONTINGENCY_AFTER_MS) }, attemptedAt: { lt: new Date(now.getTime() - LEASE_MS) },
+      };
   const rows = await db.invoiceDte.findMany({
     where: {
-      status: { in: IN_FLIGHT }, kind: { in: CONTINGENCY_KINDS }, lastErrorCode: "PROVIDER_UNAVAILABLE", attempts: { gte: 2 },
-      createdAt: { lt: new Date(now.getTime() - CONTINGENCY_AFTER_MS) }, attemptedAt: { lt: new Date(now.getTime() - LEASE_MS) },
+      status: { in: IN_FLIGHT }, kind: { in: CONTINGENCY_KINDS }, lastErrorCode: "PROVIDER_UNAVAILABLE", ...ready,
       // Sin firma no hay documento que entregar: eso es un problema del firmador, no de Hacienda.
       payloads: { some: { kind: "ORIGINAL", signedDocument: { not: null } } },
     },
