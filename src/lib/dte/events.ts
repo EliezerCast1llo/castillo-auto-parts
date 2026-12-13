@@ -14,5 +14,8 @@ export const DTE_EVENT_TYPES = [
   "reversal_deferred",
   "manual_retry",
   "delivered",
+  "delivery_failed",
+  "void_notified",
+  "superseded",
 ] as const;
 export type DteEventType = (typeof DTE_EVENT_TYPES)[number];

@@ -4,7 +4,8 @@ import { AdminOrderStatusError, updateOrderStatusForAdmin, type AdminFiscalActio
 import { db } from "../db";
 import { officialSchemaErrors } from "./builders/official-schema";
 import { sealDteCredentials } from "./credentials";
-import { ensureOrderDte, resumeDte, runDteMaintenance } from "./emit";
+import { ensureOrderDte, resumeDte } from "./emit";
+import { runDteMaintenance } from "./maintenance";
 import { resetMockDte } from "./mock";
 import { DteReversalError, createReversalDraft, orderFiscalState, type FiscalReversalAction } from "./reversal";
 

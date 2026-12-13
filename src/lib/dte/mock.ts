@@ -18,10 +18,14 @@ import type { DteReceptionResult } from "./transmit";
  * - `MOCK-OBSERVA`: sella con observaciones (codigo 002).
  * - `MOCK-CAIDA`: Hacienda no responde, ni a la recepcion ni a la consulta.
  *
+ * `setMockDteOutage(true)` simula a Hacienda caida por completo, hasta apagarlo: sirve para
+ * probar la contingencia de punta a punta.
+ *
  * Una contrasena con `MOCK-BAD` es rechazada: por Hacienda al autenticar y por el firmador
  * con el codigo 803, igual que el real.
  */
 const sealed = new Map<string, DteReceptionResult>();
+let outage = false;
 
 const sign = (dteJson: unknown) => `mock-jws.${Buffer.from(JSON.stringify(dteJson)).toString("base64url")}.mock-sig`;
 const read = (documento: string) => {
@@ -36,7 +40,7 @@ const now = () => {
 
 function receive(documento: string, codigoGeneracion: string): DteReceptionResult {
   const content = read(documento);
-  if (content.includes("MOCK-CAIDA")) return { outcome: "unreachable", attempts: 3 };
+  if (outage || content.includes("MOCK-CAIDA")) return { outcome: "unreachable", attempts: 3 };
   if (content.includes("MOCK-RECHAZO")) {
     return {
       outcome: "rejected", estado: "RECHAZADO", selloRecibido: null, codigoMsg: "020",
@@ -77,23 +81,25 @@ export const mockDteGateway: DteGateway = {
     return receive(documento, codigoGeneracion);
   },
   async consult({ codigoGeneracion }) {
-    return sealed.get(codigoGeneracion.toUpperCase()) ?? null;
+    return outage ? null : sealed.get(codigoGeneracion.toUpperCase()) ?? null;
   },
   async invalidate({ documento }) {
     return receive(documento, `INV-${codigoOf(documento)}`);
   },
   async contingencyEvent({ documento }) {
-    if (read(documento).includes("MOCK-CAIDA")) return { outcome: "unreachable" };
+    if (outage || read(documento).includes("MOCK-CAIDA")) return { outcome: "unreachable" };
+    if (read(documento).includes("MOCK-RECHAZO")) return { outcome: "rejected", estado: "RECHAZADO", selloRecibido: null, mensaje: "Evento rechazado (mock)", observaciones: [] };
     return { outcome: "received", estado: "RECIBIDO", selloRecibido: seal(`CONT-${codigoOf(documento)}`), mensaje: "Documento recibido (mock)", observaciones: [] };
   },
   async lot({ idEnvio, documentos }) {
+    if (outage) return { outcome: "unreachable" };
     const codigoLote = crypto.randomUUID().toUpperCase();
     lots.set(codigoLote, documentos);
     return { outcome: "received", codigoLote, estado: "RECIBIDO", descripcionMsg: `LOTE RECIBIDO (mock ${idEnvio})` };
   },
   async consultLot({ codigoLote }) {
     const documentos = lots.get(codigoLote);
-    if (!documentos) return null;
+    if (!documentos || outage) return null;
     return new Map(documentos.map((documento) => {
       const codigo = codigoOf(documento).toUpperCase();
       return [codigo, receive(documento, codigo)];
@@ -102,8 +108,14 @@ export const mockDteGateway: DteGateway = {
 };
 const lots = new Map<string, string[]>();
 
+/** Solo para pruebas: Hacienda deja de responder (o vuelve). */
+export function setMockDteOutage(down: boolean): void {
+  outage = down;
+}
+
 /** Solo para pruebas: olvida lo sellado. */
 export function resetMockDte(): void {
+  outage = false;
   sealed.clear();
   lots.clear();
 }

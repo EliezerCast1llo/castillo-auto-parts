@@ -101,5 +101,16 @@
     "viewProducts": "View products",
     "compatible": "Fits: {vehicle}"
   },
-  "supportMessage": "Hi, I need help with my order {orderNumber}."
+  "supportMessage": "Hi, I need help with my order {orderNumber}.",
+  "fiscal": {
+    "title": "Tax document",
+    "type": {
+      "invoice": "Electronic invoice",
+      "ccf": "Tax credit voucher (CCF)",
+      "creditNote": "Credit note"
+    },
+    "voided": "Voided",
+    "pdf": "Download PDF",
+    "json": "Download JSON"
+  }
 }
