@@ -17,6 +17,12 @@ export const SCHEMA_VERSION = {
   RETORNO: 1,
 } as const;
 
+/**
+ * Version que acompana al envio de un lote (`POST /fesv/recepcionlote`). El paquete oficial no
+ * trae un esquema de lotes; el Manual Tecnologico v2.0 muestra `version: 1` en su ejemplo.
+ */
+export const LOT_VERSION = 1;
+
 /** CAT-005 Tipo de contingencia. El 5 exige explicar el motivo (hasta 500 caracteres). */
 export const TIPO_CONTINGENCIA = {
   MH_NO_DISPONIBLE: 1,
@@ -28,6 +34,9 @@ export const TIPO_CONTINGENCIA = {
 
 /** CAT-007 Tipo de generacion del documento relacionado. */
 export const TIPO_GENERACION = { FISICO: 1, ELECTRONICO: 2 } as const;
+
+/** CAT-009 Tipo de establecimiento, segun la letra del codigo de establecimiento. */
+export const TIPO_ESTABLECIMIENTO: Record<string, string> = { S: "01", M: "02", B: "04", P: "07" };
 
 /** CAT-011 Tipo de item. */
 export const TIPO_ITEM = { BIENES: 1, SERVICIOS: 2, AMBOS: 3, OTROS_TRIBUTOS: 4 } as const;
