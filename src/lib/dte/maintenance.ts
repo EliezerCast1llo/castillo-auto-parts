@@ -3,6 +3,7 @@ import { db } from "../db";
 import { logError } from "../logger";
 import { detectDteAlerts, flushDteAlerts } from "./alerts";
 import { dteMode } from "./config";
+import { deliverPendingDtes } from "./delivery";
 import { drainContingency, markContingency, recoverLateSeals } from "./contingency";
 import { IN_FLIGHT, LEASE_MS, PAID_ORDER_STATUSES, ensureOrderDte, resumeDte } from "./emit";
 import { dteGateway } from "./gateway";
@@ -26,7 +27,8 @@ async function resumeInFlight(limit: number) {
   const missing = await db.order.findMany({
     where: {
       status: { in: [...PAID_ORDER_STATUSES] }, payment: { status: "PAID" }, paidAt: { gte: profile.issueOrdersPaidFrom, lt: stale },
-      invoices: { none: { kind: "SALE" } },
+      // Una venta reemplazada no cuenta: si la reemision no llego a crear la nueva, se crea aqui.
+      invoices: { none: { kind: "SALE", supersededAt: null } },
     },
     select: { orderNumber: true }, orderBy: { paidAt: "asc" }, take: limit,
   });
@@ -43,7 +45,8 @@ async function resumeInFlight(limit: number) {
  * 2. Se retoma lo que quedo a medias (con consulta previa a cualquier reenvio).
  * 3. Contingencia: evento, lote y resultado, hasta donde Hacienda responda.
  * 4. Rechazos recientes que en realidad quedaron sellados.
- * 5. Avisos a operaciones.
+ * 5. Entrega al receptor: PDF y JSON por correo, y aviso de invalidacion.
+ * 6. Avisos a operaciones.
  *
  * El paso 1 va antes del 2 a proposito: asi un documento solo entra a contingencia despues de
  * que una pasada anterior lo reintento y volvio a quedar sin respuesta.
@@ -59,6 +62,7 @@ export async function runDteMaintenance(limit = 5): Promise<void> {
       await step(() => drainContingency(profile, gateway));
       await step(() => recoverLateSeals(profile, gateway));
     }
+    await step(() => deliverPendingDtes(limit));
     await step(() => detectDteAlerts());
     await step(() => flushDteAlerts());
   } catch (error) {

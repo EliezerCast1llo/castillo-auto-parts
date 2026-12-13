@@ -5,8 +5,7 @@ Crédito Fiscal (03), invalidación, Nota de Crédito (05), Evento de Retorno, c
 avisos a operaciones construidos y probados contra el simulador y los JSON Schemas oficiales. Nada se ha transmitido a Hacienda
 todavía: la sociedad aún no tiene credenciales. Producción sigue en `DTE_MODE="manual"`.
 
-Falta: versión legible (PDF), entrega por correo y el resto de pantallas de
-administración (cola de rechazados, reintentos).
+Falta: la acreditación (correr las pruebas mínimas contra Hacienda y pasar a producción).
 
 Castillo emite sus Documentos Tributarios Electrónicos **directo al Ministerio de Hacienda**
 (Sistema de Transmisión, gestor propio), sin proveedor intermedio. El código vive en
@@ -303,6 +302,64 @@ cliente: número de orden, código y mensaje de Hacienda.
 | `CERTIFICATE_EXPIRING` | Certificado a 30 y 7 días de vencer, y vencido. |
 | `API_PASSWORD_EXPIRING` | Contraseña de la API a 14 y 3 días de sus 90, y vencida. Cuenta desde que se guarda en el perfil fiscal (`apiPasswordChangedAt`). |
 
+## Entrega al receptor
+
+Manual Tecnológico v2.0, secciones 5 y 6.5: el receptor recibe la representación gráfica (PDF
+con QR de consulta pública) y el archivo JSON con la estructura de datos, la firma electrónica
+(`firmaElectronica`) y el sello de recepción (`selloRecibido`).
+
+- PDF (`src/lib/dte/pdf.tsx`, `@react-pdf/renderer` y `qrcode`) y JSON
+  (`src/lib/dte/representation.ts`) salen del JSON que Hacienda selló: el normal o su variante
+  de contingencia. Nada sale de la orden de hoy.
+- **No se almacenan aparte.** El documento firmado y el sello viven en la base, de escritura
+  única y con sus respaldos; el PDF y el JSON se regeneran iguales cuando se piden. Por eso no
+  hace falta un bucket privado.
+- El QR apunta a
+  `https://admin.factura.gob.sv/consultaPublica?ambiente=…&codGen=…&fechaEmi=…`.
+- En ambiente de pruebas el PDF lleva "SIN VALIDEZ FISCAL" y el asunto del correo, `[PRUEBAS]`.
+  Un documento invalidado lleva "ANULADO".
+
+Correo (`src/lib/dte/delivery.ts`): lo envía el cron, no el pago, para no alargar la respuesta
+al proveedor de pagos.
+
+- Un correo por documento sellado (Factura, CCF, nota de crédito) con PDF y JSON adjuntos
+  (`deliveredAt`). Si después se invalida, otro con el PDF anulado (`voidNoticeSentAt`).
+- Destinatario: el correo del receptor en el documento; si no hay, el de la orden.
+- Toma exclusiva por documento y llave de idempotencia del proveedor: no se envía dos veces.
+  Un fallo se reintenta en la siguiente pasada y queda en `EmailLog` y en la bitácora.
+- Solo lo emitido desde la fecha de arranque del perfil fiscal.
+
+Descarga: `/api/dte/{id}/pdf` y `/api/dte/{id}/json`. La puede usar quien puede ver la orden:
+
+- el personal que ve pedidos en el panel;
+- el cliente con sesión dueño de la orden;
+- quien tiene el enlace de la orden con su token (compras como invitado).
+
+A cualquier otro se le responde 404. Los enlaces están en la página de la orden del cliente y en
+el panel.
+
+## Operación desde el panel
+
+`/admin/dte` (ADMIN y ACCOUNTING; entrada "Facturación" del menú):
+
+- Vistas: requieren atención (rechazos sin reemitir, contingencia, documentos en vuelo con
+  error), rechazados, contingencia, en proceso, emitidos y todos. Últimos avisos a operaciones.
+- **Reintentar** un documento en vuelo: libera su toma y lo trabaja ya, con la misma consulta
+  previa a reenviar que hace el cron.
+- **Reemitir** una venta rechazada (`src/lib/dte/admin.ts`). Hacienda no sella un rechazo: se
+  emite otro documento, con código de generación y número de control nuevos, armado con los
+  datos de hoy de la orden y del perfil. La rechazada queda con `supersededAt` y deja de ser la
+  venta viva (el índice parcial `InvoiceDte_one_live_sale_per_order` la excluye).
+- Antes de reemplazar, la reemisión se asegura de que el rechazo no esconda un sello:
+  - si la reconciliación aún puede encontrarlo (más de un envío, o contingencia, hace menos de
+    media hora), se rechaza la acción y hay que esperar;
+  - se consulta una vez a Hacienda; si el documento está sellado, se registra el sello y no se
+    reemite.
+- Si la venta nueva no llega a crearse, el cron la crea: una orden pagada sin venta viva.
+- **Ejecutar el barrido ahora** corre el mismo paso del cron.
+- Cada acción queda en la auditoría del panel (`dte.retried`, `dte.reissued`, `dte.recovered`,
+  `dte.sweep`).
+
 ## Modelo de datos
 
 - `InvoiceDte`: un documento o evento. Una orden acumula varios (venta, invalidación, nota de
@@ -322,4 +379,34 @@ cliente: número de orden, código y mensaje de Hacienda.
 2. Códigos de establecimiento y punto de venta.
 3. Autorización en línea como emisor de DTE y certificado de firma electrónica.
 4. Solicitud de ingreso al ambiente para pruebas.
-5. Correr las pruebas mínimas; con la aprobación llegan certificado y credenciales productivas.
+5. Correr las pruebas mínimas (ver abajo); con la aprobación llegan certificado y credenciales
+   productivas.
+
+## Pruebas mínimas
+
+Hacienda da dos meses desde el ingreso al ambiente de pruebas, y solo cuentan los documentos
+con sello. `npm run dte:pruebas` (`src/lib/dte/test-suite.ts`) los emite:
+
+- Crea órdenes sintéticas (`PRUEBA-MH-…`) ya entregadas, con productos, cantidades, envío y
+  receptores variados (consumidor anónimo, con DUI, con DUI y dirección). El receptor de los CCF
+  es el propio emisor: un contribuyente que Hacienda conoce.
+- Las emite por la misma ruta que una venta: `ensureOrderDte`, y para notas de crédito,
+  invalidaciones y retornos `createReversalDraft` + `resumeDte`.
+- Contingencia: cinco grupos de dos facturas firmadas que "no llegan" (la transmisión se
+  simula caída), cada uno con su evento y su lote, por el mismo `drainContingency` del cron.
+  Esas facturas cuentan para las 90.
+- Cada corrida completa lo que falta y se puede interrumpir. `--maximo N` limita los documentos
+  nuevos; `--reporte` solo escribe el reporte. Tres rechazos seguidos la detienen.
+- Reporte CSV (`dte-pruebas-AAAA-MM-DD.csv`, o `--salida`): orden, tipo, estado, número de
+  control, código de generación, sello y mensaje de rechazo.
+- Se niega si el perfil fiscal está en producción, si `DTE_MODE=manual`, o si faltan
+  credenciales, fecha de arranque o responsable de eventos.
+- A las órdenes sintéticas no se les envía correo ni aparecen pendientes en bodega.
+- No cubre "Operaciones Especiales": esta tienda no las hace. Confirmar con Hacienda si igual
+  se exigen.
+
+Se corre en una máquina con acceso a la base del ambiente de pruebas:
+
+```sh
+DTE_MODE=mh DATABASE_URL=… DTE_CREDENTIALS_KEY=… npm run dte:pruebas -- --maximo 20
+```

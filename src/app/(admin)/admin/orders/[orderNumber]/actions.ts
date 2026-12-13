@@ -1,5 +1,6 @@
 "use server";
 
+import { sendRefundNotification } from "@/lib/email/refund";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -31,6 +32,9 @@ export async function updateAdminOrderStatus(formData: FormData) {
   try {
     await observeOperation("reconciliation", async () => {
       const result = await db.$transaction((tx) => updateOrderStatusForAdmin(tx, { orderNumber, status, fiscalAction, fiscalReason }));
+      if (result?.nextStatus === "REFUNDED" && result.previousStatus !== "REFUNDED") {
+        await sendRefundNotification(orderNumber);
+      }
       await logInfo({ context: "reconciliation", outcome: "completed" });
       if (result?.fiscalInvoiceId) {
         // Despues del commit y sin lanzar: si Hacienda no responde, el cron lo retoma.
