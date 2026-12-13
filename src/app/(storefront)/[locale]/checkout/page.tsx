@@ -4,6 +4,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { AlertCircle, ArrowLeft, CreditCard, Info, MapPin } from "lucide-react";
 import { CheckoutFormState, CheckoutPayButton } from "@/components/checkout/checkout-form-state";
 import { CheckoutDeliveryFields } from "@/components/checkout/checkout-delivery-fields";
+import { CheckoutFiscalFields } from "@/components/checkout/checkout-fiscal-fields";
 import { SiteHeader } from "@/components/site-header";
 import { auth } from "@/lib/auth";
 import { getCart } from "@/lib/cart";
@@ -278,6 +279,11 @@ function CheckoutForm({
           savedAddresses={savedAddresses}
           subtotalCents={subtotalCents}
         />
+      </section>
+
+      <section className="rounded-2xl border border-ca-border bg-white p-5 shadow-ca-soft">
+        <h2 className="text-base font-black text-ca-navy-950">{t("form.fiscalDocument")}</h2>
+        <CheckoutFiscalFields />
       </section>
 
       <section className="rounded-2xl border border-ca-border bg-white p-5 shadow-ca-soft">

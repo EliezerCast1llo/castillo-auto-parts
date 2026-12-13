@@ -40,3 +40,10 @@ blob-report/
 .impeccable/review/
 .impeccable/questions/
 .impeccable/mocks/
+
+# Certificado de firma electronica del emisor (DTE). Nunca en git.
+/volumes/
+*.crt
+
+# Reportes de las pruebas mínimas de Hacienda (npm run dte:pruebas)
+dte-pruebas-*.csv

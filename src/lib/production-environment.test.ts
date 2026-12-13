@@ -27,6 +27,18 @@ const valid = {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("production startup configuration", () => {
+  it("validates the DTE mode and what direct transmission needs", () => {
+    const key = "fixture-dte-credentials-key-with-32-characters";
+    expect(() => validateProductionEnvironment({ ...valid, DTE_MODE: "manual" })).not.toThrow();
+    expect(() => validateProductionEnvironment({ ...valid, DTE_MODE: "provider" })).toThrow("DTE_MODE");
+    expect(() => validateProductionEnvironment({ ...valid, DTE_MODE: "mock" })).toThrow("DTE_MODE");
+    expect(() => validateProductionEnvironment({ ...valid, DTE_MODE: "mh" })).toThrow("DTE_CREDENTIALS_KEY");
+    expect(() => validateProductionEnvironment({ ...valid, DTE_MODE: "mh", DTE_CREDENTIALS_KEY: key })).toThrow("DTE_FIRMADOR_URL");
+    expect(() => validateProductionEnvironment({
+      ...valid, DTE_MODE: "mh", DTE_CREDENTIALS_KEY: key, DTE_FIRMADOR_URL: "http://firmador.railway.internal:8080",
+    })).not.toThrow();
+  });
+
   it("accepts a complete production configuration and the Auth.js alias", () => {
     expect(() => validateProductionEnvironment(valid)).not.toThrow();
     expect(() => validateProductionEnvironment({ ...valid, NEXTAUTH_SECRET: undefined, AUTH_SECRET: valid.NEXTAUTH_SECRET })).not.toThrow();

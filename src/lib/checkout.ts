@@ -1,6 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { isNationalAddress, isNationalCoordinate } from "@/data/el-salvador";
+import { actividadEconomica } from "@/lib/dte/catalogs/actividades-economicas";
+import { distritoByKey } from "@/lib/dte/catalogs/distritos";
+
+/** Documento fiscal que pide el cliente: "01" Factura (consumidor final) o "03" Credito Fiscal. */
+export const fiscalDocumentTypes = ["01", "03"] as const;
+/** CAT-022: lo que un consumidor final puede declarar, si quiere, en su Factura. */
+export const fiscalIdentityKinds = ["13", "36"] as const;
+const onlyDigits = (value: string | undefined) => (value ?? "").replace(/\D/g, "");
 
 export const fulfillmentMethods = ["PICKUP", "NATIONAL_SHIPPING"] as const;
 
@@ -35,8 +43,36 @@ export const checkoutSchema = z
     longitude: optionalCoordinate(-180, 180, "longitud"),
     paymentMethod: z.literal("online_card"),
     placeId: optionalLimitedString(160),
+    fiscalDocumentType: z.enum(fiscalDocumentTypes).default("01"),
+    fiscalIdentityKind: z.enum(fiscalIdentityKinds).optional(),
+    fiscalIdentityNumber: optionalLimitedString(20),
+    fiscalName: optionalLimitedString(250),
+    fiscalNit: optionalLimitedString(20),
+    fiscalNrc: optionalLimitedString(12),
+    fiscalActivityCode: optionalLimitedString(6),
+    fiscalDistrito: optionalLimitedString(12),
+    fiscalAddress: optionalLimitedString(200),
   })
   .superRefine((data, context) => {
+    const issue = (path: string, message: string) => context.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+    if (data.fiscalDocumentType === "03") {
+      // Credito fiscal: el receptor es un contribuyente y Hacienda exige identificarlo completo.
+      if ((data.fiscalName ?? "").length < 2) issue("fiscalName", "Ingresa el nombre o razón social.");
+      if (![9, 14].includes(onlyDigits(data.fiscalNit).length)) issue("fiscalNit", "Ingresa un NIT de 14 dígitos (o DUI de 9).");
+      const nrc = onlyDigits(data.fiscalNrc).length;
+      if (nrc < 2 || nrc > 8) issue("fiscalNrc", "Ingresa un NRC válido.");
+      if (!actividadEconomica(data.fiscalActivityCode ?? "")) issue("fiscalActivityCode", "Selecciona la actividad económica.");
+      if (!distritoByKey(data.fiscalDistrito ?? "")) issue("fiscalDistrito", "Selecciona el distrito del domicilio fiscal.");
+      if ((data.fiscalAddress ?? "").length < 5) issue("fiscalAddress", "Ingresa la dirección fiscal.");
+    } else if (data.fiscalIdentityNumber) {
+      // Factura: el documento es opcional (la ley prohibe exigirlo bajo USD 25,000),
+      // pero si viene debe ser valido.
+      const expected = data.fiscalIdentityKind === "13" ? 9 : data.fiscalIdentityKind === "36" ? 14 : 0;
+      if (!expected || onlyDigits(data.fiscalIdentityNumber).length !== expected) {
+        issue("fiscalIdentityNumber", "Revisa el número de documento.");
+      }
+    }
+
     if (data.fulfillmentMethod !== "NATIONAL_SHIPPING") return;
 
     if (!data.addressLine1) {
@@ -89,7 +125,48 @@ export function parseCheckoutFormData(formData: FormData) {
     longitude: formString(formData, "longitude"),
     paymentMethod: formString(formData, "paymentMethod"),
     placeId: optionalFormString(formData, "placeId"),
+    fiscalDocumentType: optionalFormString(formData, "fiscalDocumentType"),
+    fiscalIdentityKind: optionalFormString(formData, "fiscalIdentityKind"),
+    fiscalIdentityNumber: optionalFormString(formData, "fiscalIdentityNumber"),
+    fiscalName: optionalFormString(formData, "fiscalName"),
+    fiscalNit: optionalFormString(formData, "fiscalNit"),
+    fiscalNrc: optionalFormString(formData, "fiscalNrc"),
+    fiscalActivityCode: optionalFormString(formData, "fiscalActivityCode"),
+    fiscalDistrito: optionalFormString(formData, "fiscalDistrito"),
+    fiscalAddress: optionalFormString(formData, "fiscalAddress"),
   });
+}
+
+/**
+ * Lo que se guarda en `OrderFiscalData`: una foto de lo que el cliente pidio y declaro.
+ * De una Factura solo queda el documento opcional; de un credito fiscal, el contribuyente
+ * completo. Los campos del otro tipo se descartan aunque hayan viajado en el formulario.
+ */
+export function buildOrderFiscalData(input: CheckoutInput) {
+  if (input.fiscalDocumentType === "03") {
+    const distrito = distritoByKey(input.fiscalDistrito ?? "");
+    const activity = actividadEconomica(input.fiscalActivityCode ?? "");
+    if (!distrito || !activity) throw new Error("Fiscal data was not validated");
+    return {
+      requestedDocumentType: "03",
+      receiverName: input.fiscalName!,
+      receiverDocumentType: "36",
+      receiverDocument: onlyDigits(input.fiscalNit),
+      receiverNrc: onlyDigits(input.fiscalNrc),
+      activityCode: activity.codigo,
+      activityDescription: activity.descripcion,
+      departamento: distrito.departamento,
+      municipio: distrito.municipio,
+      distrito: distrito.distrito,
+      addressLine: input.fiscalAddress!,
+    };
+  }
+  const number = onlyDigits(input.fiscalIdentityNumber);
+  return {
+    requestedDocumentType: "01",
+    receiverDocumentType: number ? input.fiscalIdentityKind ?? null : null,
+    receiverDocument: number || null,
+  };
 }
 
 export function calculateIncludedTaxCents(totalCents: number) {

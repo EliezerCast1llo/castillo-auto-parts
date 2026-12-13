@@ -24,7 +24,8 @@
     "deliveryMethod": "Delivery method",
     "payment": "Payment",
     "card": "Card online",
-    "submit": "Confirm and pay"
+    "submit": "Confirm and pay",
+    "fiscalDocument": "Tax document"
   },
   "empty": {
     "issuesTitle": "Adjust your cart first",
@@ -88,5 +89,28 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "useMyLocation": "Use my location"
+  },
+  "fiscal": {
+    "title": "Tax document",
+    "invoice": "Invoice (Factura)",
+    "invoiceHint": "For final consumers. No extra details needed.",
+    "taxCredit": "Tax credit (Crédito fiscal)",
+    "taxCreditHint": "For Salvadoran VAT taxpayers. Requires NIT, NRC and business activity.",
+    "identityKind": "ID on the invoice",
+    "identityNone": "No ID",
+    "dui": "DUI",
+    "nit": "NIT",
+    "identityNumber": "ID number",
+    "identityOptional": "Optional: you can buy without giving your ID.",
+    "legalName": "Legal or business name",
+    "nrc": "NRC",
+    "activitySearch": "Search activity by name or code",
+    "activity": "Business activity",
+    "selectActivity": "Select the activity",
+    "district": "District of the tax address",
+    "selectDistrict": "Select the district",
+    "address": "Tax address",
+    "loading": "Loading…",
+    "taxCreditNote": "Check these details: the document is issued exactly as you type them."
   }
 }

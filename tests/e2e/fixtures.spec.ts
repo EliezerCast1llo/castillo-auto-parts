@@ -71,6 +71,8 @@ test.describe("reserva de productos entre specs", () => {
     expect(Object.keys(PRODUCT_CLAIMS).sort()).toEqual([
       "catalog-cart.spec.ts",
       "checkout-idempotency.spec.ts",
+      "fiscal-document.spec.ts",
+      "fiscal-reversal.spec.ts",
       "i18n.spec.ts",
       "responsive.spec.ts",
       "storefront-review.spec.ts",
