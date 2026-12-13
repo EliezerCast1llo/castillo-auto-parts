@@ -457,6 +457,8 @@ model InvoiceDte {
   voidNoticeSentAt   DateTime?
   /// Toma exclusiva mientras se envia un correo de este documento.
   deliveryLease      DateTime?
+  /// Venta rechazada que se reemitio con otro documento: ya no es la venta viva de la orden.
+  supersededAt       DateTime?
   payloads           DtePayload[]
   events             DteEvent[]
   createdAt          DateTime             @default(now())

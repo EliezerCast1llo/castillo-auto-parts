@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/site-header";
 import { requireAdminRole } from "@/lib/admin-auth";
 import { db } from "@/lib/db";
 import { dteMode } from "@/lib/dte/config";
+import { DTE_KIND_LABELS, dteStatusLabel } from "@/lib/dte/labels";
 import { orderFiscalState, type FiscalReversalAction } from "@/lib/dte/reversal";
 import { formatCurrency } from "@/lib/money";
 import {
@@ -72,7 +73,7 @@ export default async function AdminOrderDetailPage({
       },
       invoices: {
         orderBy: { createdAt: "asc" },
-        select: { id: true, kind: true, status: true, documentType: true, controlNumber: true, generationCode: true, receptionSeal: true, errorMessage: true, deliveredAt: true },
+        select: { id: true, kind: true, status: true, documentType: true, controlNumber: true, generationCode: true, receptionSeal: true, errorMessage: true, deliveredAt: true, supersededAt: true },
       },
       shipment: true,
     },
@@ -243,11 +244,14 @@ export default async function AdminOrderDetailPage({
 
             {order.invoices.length > 0 ? (
               <section className="rounded-md border border-border bg-card p-5">
-                <h2 className="text-lg font-bold text-primary">Documentos fiscales</h2>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-bold text-primary">Documentos fiscales</h2>
+                  {decidesFiscal ? <Link className="text-sm font-semibold text-primary underline" href="/admin/dte">Facturación</Link> : null}
+                </div>
                 <ul className="mt-4 space-y-3 text-sm">
                   {order.invoices.map((invoice) => (
                     <li className="rounded-md bg-background p-3" key={invoice.id}>
-                      <p className="font-semibold">{fiscalKindLabels[invoice.kind]} · {fiscalStatusLabels[invoice.status] ?? invoice.status}</p>
+                      <p className="font-semibold">{DTE_KIND_LABELS[invoice.kind]} · {dteStatusLabel(invoice)}</p>
                       <p className="mt-1 break-all text-xs text-muted-foreground">{invoice.controlNumber ?? invoice.generationCode ?? "Sin número"}</p>
                       {invoice.receptionSeal ? <p className="mt-1 break-all text-xs text-muted-foreground">Sello: {invoice.receptionSeal}</p> : null}
                       {invoice.status === "REJECTED" && invoice.errorMessage ? <p className="mt-1 text-xs text-red-700">{invoice.errorMessage}</p> : null}
@@ -354,24 +358,6 @@ const fiscalActionLabels: Record<FiscalReversalAction, string> = {
   CREDIT_NOTE: "Emitir nota de crédito",
   INVALIDATION: "Invalidar el documento",
   RETURN_EVENT: "Registrar evento de retorno",
-};
-
-const fiscalKindLabels: Record<string, string> = {
-  CREDIT_NOTE: "Nota de crédito",
-  INVALIDATION: "Invalidación",
-  RETURN_EVENT: "Evento de retorno",
-  SALE: "Documento de venta",
-};
-
-const fiscalStatusLabels: Record<string, string> = {
-  DRAFT: "En proceso",
-  ISSUED: "Sellado",
-  ISSUED_WITH_OBSERVATIONS: "Sellado con observaciones",
-  REJECTED: "Rechazado por Hacienda",
-  SIGNING: "En proceso",
-  TRANSMITTING: "Esperando a Hacienda",
-  VOIDED: "Invalidado",
-  VOID_PENDING: "Invalidación en curso",
 };
 
 function getStatusMessage(status: string) {

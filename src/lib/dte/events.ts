@@ -16,5 +16,6 @@ export const DTE_EVENT_TYPES = [
   "delivered",
   "delivery_failed",
   "void_notified",
+  "superseded",
 ] as const;
 export type DteEventType = (typeof DTE_EVENT_TYPES)[number];
