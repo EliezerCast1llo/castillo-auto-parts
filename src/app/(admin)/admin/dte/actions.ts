@@ -6,6 +6,8 @@ import { writeAdminAuditLog } from "@/lib/admin-audit";
 import { requireAdminRole } from "@/lib/admin-auth";
 import { db } from "@/lib/db";
 import { DteAdminError, parseDteView, reissueRejectedSale, retryDte } from "@/lib/dte/admin";
+import { correctOrderFiscalData, FiscalCorrectionError } from "@/lib/dte/correct-fiscal-data";
+import { fiscalCorrectionDeniedMessage } from "@/lib/dte/fiscal-correction";
 import { runDteMaintenance } from "@/lib/dte/maintenance";
 import { logError } from "@/lib/logger";
 
@@ -62,6 +64,41 @@ export async function reissueDteAction(formData: FormData) {
   }
   revalidatePath(PATH);
   back(formData, estado);
+}
+
+export async function correctFiscalDataAction(
+  _previous: { fieldErrors: Partial<Record<string, string>>; formError?: string } | null,
+  formData: FormData,
+): Promise<{ fieldErrors: Partial<Record<string, string>>; formError?: string }> {
+  const adminUser = await requireAdminRole("ADMIN", "ACCOUNTING");
+  const orderNumber = String(formData.get("orderNumber") ?? "");
+  const fields = {
+    receiverName: String(formData.get("receiverName") ?? ""),
+    receiverDocumentType: String(formData.get("receiverDocumentType") ?? ""),
+    receiverDocument: String(formData.get("receiverDocument") ?? ""),
+    receiverNrc: String(formData.get("receiverNrc") ?? ""),
+    activityCode: String(formData.get("activityCode") ?? ""),
+    distrito: String(formData.get("distrito") ?? ""),
+    addressLine: String(formData.get("addressLine") ?? ""),
+    phone: String(formData.get("phone") ?? ""),
+    email: String(formData.get("email") ?? ""),
+  };
+  let kind: "rejected" | "pending";
+  try {
+    const result = await correctOrderFiscalData({
+      orderNumber,
+      actor: { id: adminUser.id, email: adminUser.email, role: adminUser.role },
+      fields,
+    });
+    if (!result.ok) return { fieldErrors: result.fieldErrors };
+    kind = result.kind;
+  } catch (error) {
+    if (error instanceof FiscalCorrectionError) return { fieldErrors: {}, formError: fiscalCorrectionDeniedMessage(error.code) };
+    logError({ context: "admin-action" }, error);
+    return { fieldErrors: {}, formError: "No se pudo guardar. Quedó registrado en los logs." };
+  }
+  revalidatePath(PATH);
+  redirect(`${PATH}?estado=fiscal_saved_${kind}`);
 }
 
 /** Corre ya el barrido del cron: contingencia, reconciliacion, entregas y avisos. */

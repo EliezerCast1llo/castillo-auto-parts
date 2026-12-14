@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { ADMIN_ROUTE_ROLES, isRoleAllowedForAdminPath } from "./lib/admin-route-roles";
 
 /**
  * Guarda contra el error que dejó el proxy sin correr durante meses.
@@ -54,5 +55,27 @@ describe("ubicación del proxy", () => {
     );
 
     expect(source).toMatch(/export (async )?function proxy\s*\(/);
+  });
+});
+
+describe("roles de /admin/dte", () => {
+  it("deja Facturación en ADMIN y ACCOUNTING, antes del comodín", () => {
+    const source = fs.readFileSync(path.join(repoRoot, path.dirname(appDirectory()), "proxy.ts"), "utf8");
+    expect(source).toContain('from "@/lib/admin-route-roles"');
+    const dte = ADMIN_ROUTE_ROLES.findIndex((entry) => entry.prefix === "/admin/dte");
+    const fallback = ADMIN_ROUTE_ROLES.findIndex((entry) => entry.prefix === "/admin");
+    expect(dte).toBeGreaterThanOrEqual(0);
+    expect(dte).toBeLessThan(fallback);
+    expect(ADMIN_ROUTE_ROLES[dte]?.roles).toEqual(["ADMIN", "ACCOUNTING"]);
+  });
+
+  it("deja entrar a quien factura y saca a soporte y marketing", () => {
+    expect(isRoleAllowedForAdminPath("ADMIN", "/admin/dte")).toBe(true);
+    expect(isRoleAllowedForAdminPath("ACCOUNTING", "/admin/dte/corregir/CAP-1")).toBe(true);
+    expect(isRoleAllowedForAdminPath("SUPPORT", "/admin/dte")).toBe(false);
+    expect(isRoleAllowedForAdminPath("MARKETING", "/admin/dte/corregir/CAP-1")).toBe(false);
+    expect(isRoleAllowedForAdminPath("SALES", "/admin/dte")).toBe(false);
+    expect(isRoleAllowedForAdminPath("SUPPORT", "/admin/orders")).toBe(true);
+    expect(isRoleAllowedForAdminPath("MARKETING", "/admin/products")).toBe(true);
   });
 });

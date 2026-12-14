@@ -31,6 +31,7 @@
 
 import createIntlMiddleware from "next-intl/middleware";
 import { type NextRequest, NextResponse } from "next/server";
+import { isRoleAllowedForAdminPath } from "@/lib/admin-route-roles";
 import { buildContentSecurityPolicy } from "@/lib/content-security-policy";
 import { isBypassedPath, resolveLegacyRedirect } from "@/lib/i18n/legacy-redirects";
 import {
@@ -47,25 +48,6 @@ const ADMIN_SESSION_COOKIE = "castillo_admin_session";
 const ADMIN_SESSION_VERSION = "v2";
 const ADMIN_SESSION_MAX_AGE_SECONDS = 60 * 60 * 8;
 const CLOCK_SKEW_SECONDS = 60;
-
-// ---------------------------------------------------------------------------
-// Permisos por ruta (prefijo más específico tiene prioridad)
-// ---------------------------------------------------------------------------
-
-const ROUTE_ROLES: Array<{ prefix: string; roles: string[] }> = [
-  { prefix: "/admin/users", roles: ["ADMIN"] },
-  { prefix: "/admin/settings", roles: ["ADMIN"] },
-  { prefix: "/admin/boxful", roles: ["ADMIN", "ACCOUNTING"] },
-  { prefix: "/admin/audit", roles: ["ADMIN"] },
-  { prefix: "/admin/products", roles: ["ADMIN", "MARKETING"] },
-  { prefix: "/admin/stock-alerts", roles: ["ADMIN", "SUPPORT", "WAREHOUSE"] },
-  { prefix: "/admin/orders", roles: ["ADMIN", "SALES", "WAREHOUSE", "SUPPORT", "ACCOUNTING"] },
-  // Fallback: cualquier ruta /admin/* requiere un rol no-CUSTOMER
-  {
-    prefix: "/admin",
-    roles: ["ADMIN", "SALES", "WAREHOUSE", "SUPPORT", "ACCOUNTING", "MARKETING"],
-  },
-];
 
 const ROLE_HOME: Record<string, string> = {
   ADMIN: "/admin/orders",
@@ -149,23 +131,13 @@ async function handleAdmin(request: NextRequest, requestHeaders: Headers) {
   }
 
   // Verificar permisos de rol para la ruta actual
-  const allowed = isRoleAllowedForPath(payload.role, pathname);
+  const allowed = isRoleAllowedForAdminPath(payload.role, pathname);
   if (!allowed) {
     const homeUrl = new URL(ROLE_HOME[payload.role] ?? "/admin/orders", request.url);
     return NextResponse.redirect(homeUrl);
   }
 
   return NextResponse.next({ request: { headers: requestHeaders } });
-}
-
-function isRoleAllowedForPath(role: string, pathname: string): boolean {
-  // Iterar en orden (prefijos más específicos primero)
-  for (const entry of ROUTE_ROLES) {
-    if (pathname.startsWith(entry.prefix)) {
-      return entry.roles.includes(role);
-    }
-  }
-  return false;
 }
 
 // ---------------------------------------------------------------------------
