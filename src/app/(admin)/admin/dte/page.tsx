@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { DTE_VIEWS, dteCounts, dteViewWhere, parseDteView, type DteView } from "@/lib/dte/admin";
 import { DTE_ALERT_LABELS } from "@/lib/dte/alerts";
 import { dteMode } from "@/lib/dte/config";
-import { IN_FLIGHT, PAID_ORDER_STATUSES } from "@/lib/dte/emit";
+import { dteSweepCutoff, IN_FLIGHT, PAID_ORDER_STATUSES } from "@/lib/dte/emit";
 import { DTE_ERROR_LABELS, DTE_KIND_LABELS, DTE_TYPE_LABELS, dteStatusLabel } from "@/lib/dte/labels";
 import { defaultLocale } from "@/lib/i18n/config";
 import { formatCurrency } from "@/lib/money";
@@ -28,7 +28,7 @@ export default async function AdminDtePage({ searchParams }: Props) {
   const message = statusMessage(firstValue(params.estado));
   const manual = dteMode() === "manual";
 
-  const [invoices, counts, alerts, pendingOrders] = await Promise.all([
+  const [invoices, counts, alerts, profile] = await Promise.all([
     db.invoiceDte.findMany({
       where: dteViewWhere(view),
       orderBy: { createdAt: "desc" },
@@ -41,17 +41,20 @@ export default async function AdminDtePage({ searchParams }: Props) {
     }),
     dteCounts(),
     db.dteAlert.findMany({ orderBy: { createdAt: "desc" }, take: 8 }),
-    manual ? Promise.resolve([]) : db.order.findMany({
-      where: {
-        status: { in: [...PAID_ORDER_STATUSES] },
-        payment: { status: "PAID" },
-        invoices: { none: { kind: "SALE", supersededAt: null } },
-      },
-      orderBy: { paidAt: "desc" },
-      take: PAGE_SIZE,
-      select: { orderNumber: true, fiscalData: { select: { requestedDocumentType: true } } },
-    }),
+    db.fiscalProfile.findUnique({ where: { id: "default" }, select: { issueOrdersPaidFrom: true } }),
   ]);
+  const pendingSince = dteSweepCutoff();
+  const pendingOrders = manual || !profile?.issueOrdersPaidFrom ? [] : await db.order.findMany({
+    where: {
+      status: { in: [...PAID_ORDER_STATUSES] },
+      payment: { status: "PAID" },
+      paidAt: { gte: profile.issueOrdersPaidFrom, lt: pendingSince },
+      invoices: { none: { kind: "SALE", supersededAt: null } },
+    },
+    orderBy: { paidAt: "desc" },
+    take: PAGE_SIZE,
+    select: { orderNumber: true, fiscalData: { select: { requestedDocumentType: true } } },
+  });
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -94,7 +97,7 @@ export default async function AdminDtePage({ searchParams }: Props) {
             <div className="mb-5 rounded-md border border-border bg-card p-5">
               <h2 className="text-lg font-bold text-primary">Órdenes pagadas sin documento</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                No se pudo armar la venta. Completa los datos fiscales y el siguiente intento la emite.
+                Pasó el barrido de cinco minutos y la venta sigue sin documento. Completa los datos fiscales y el siguiente intento la emite.
               </p>
               <ul className="mt-3 divide-y divide-border text-sm">
                 {pendingOrders.map((order) => (
@@ -207,6 +210,7 @@ export default async function AdminDtePage({ searchParams }: Props) {
               <h2 className="text-lg font-bold text-primary">Cómo se resuelve</h2>
               <ul className="mt-3 space-y-2 leading-6 text-muted-foreground">
                 <li><strong className="text-foreground">Rechazado:</strong> abre Corregir datos fiscales, guarda la corrección y luego reemite. Sale un documento nuevo, con otro número de control.</li>
+                <li><strong className="text-foreground">Datos del emisor:</strong> si el rechazo es del perfil de la empresa, se corrige en Ajustes, perfil fiscal. Eso solo lo hace un administrador.</li>
                 <li><strong className="text-foreground">En proceso con error:</strong> el cron lo reintenta cada cinco minutos; Reintentar lo hace ya.</li>
                 <li><strong className="text-foreground">Contingencia:</strong> el cron avisa a Hacienda y envía el lote cuando vuelve a responder.</li>
               </ul>

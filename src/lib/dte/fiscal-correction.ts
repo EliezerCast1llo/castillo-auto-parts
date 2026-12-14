@@ -113,7 +113,11 @@ const digits = (value: string | undefined) => (value ?? "").replace(/\D/g, "");
 const text = (value: string | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
 const EMAIL = /^\S+@\S+\.\S+$/;
 
-function contactErrors(input: FiscalCorrectionInput, errors: FiscalFieldErrors): { phone: string | null; email: string | null } {
+function contactErrors(
+  documentType: "01" | "03",
+  input: FiscalCorrectionInput,
+  errors: FiscalFieldErrors,
+): { phone: string | null; email: string | null } {
   const phoneDigits = digits(input.phone);
   let phone: string | null = null;
   if (phoneDigits.length === 0) phone = null;
@@ -122,7 +126,10 @@ function contactErrors(input: FiscalCorrectionInput, errors: FiscalFieldErrors):
 
   const email = text(input.email);
   if (!email) return { phone, email: null };
+  // Factura: fe-f-v2 exige correo de 6 a 100. CCF: fe-ccf-v4 lo deja en 1 a 100.
+  const minEmail = documentType === "01" ? 6 : 1;
   if (email.length > 100 || !EMAIL.test(email)) errors.email = "Ingresa un correo válido.";
+  else if (email.length < minEmail) errors.email = "El correo de la factura debe tener entre 6 y 100 caracteres.";
   return { phone, email: errors.email ? null : email };
 }
 
@@ -133,7 +140,7 @@ export function validateFiscalCorrection(
   const errors: FiscalFieldErrors = {};
   const name = text(input.receiverName);
   const address = text(input.addressLine);
-  const { phone, email } = contactErrors(input, errors);
+  const { phone, email } = contactErrors(documentType, input, errors);
 
   if (name.length > 250) errors.receiverName = "El nombre debe tener entre 1 y 250 caracteres.";
   if (address.length > 200) errors.addressLine = "La dirección debe tener entre 1 y 200 caracteres.";

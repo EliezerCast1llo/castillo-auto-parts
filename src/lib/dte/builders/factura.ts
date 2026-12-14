@@ -62,7 +62,7 @@ function receptorBlock(receptor: FacturaReceptor | null, totalCents: number) {
   if (totalCents >= RECEPTOR_REQUIRED_FROM_CENTS && !(nombre && numDocumento)) {
     throw new DteBuildError("a Factura of USD 25,000 or more must identify the receptor");
   }
-  const correo = receptor?.email && /^\S+@\S+\.\S+$/.test(receptor.email) && receptor.email.length <= 100 ? receptor.email : null;
+  const correo = receptor?.email && /^\S+@\S+\.\S+$/.test(receptor.email) && receptor.email.length >= 6 && receptor.email.length <= 100 ? receptor.email : null;
   const telefono = phoneOrNull(receptor?.phone);
   const complemento = clip(receptor?.address?.complemento, 200);
   if (!nombre && !numDocumento && !correo && !telefono) return null;

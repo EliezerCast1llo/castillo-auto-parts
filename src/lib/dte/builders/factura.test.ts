@@ -27,6 +27,14 @@ describe("buildFactura", () => {
     expect(officialSchemaErrors("v2/fe-f-v2.json", buildFactura(input()))).toEqual([]);
   });
 
+  it("drops a receptor email shorter than the Factura minimum of 6 characters", () => {
+    const document = buildFactura(input({
+      receptor: { name: "María Pérez", documentType: null, document: null, phone: "77778888", email: "a@b.c", address: null },
+    }));
+    expect(document.receptor?.correo).toBeNull();
+    expect(officialSchemaErrors("v2/fe-f-v2.json", document)).toEqual([]);
+  });
+
   it("also satisfies it without a receptor, in contingency and with a full receptor", () => {
     expect(officialSchemaErrors("v2/fe-f-v2.json", buildFactura(input({ receptor: null })))).toEqual([]);
     expect(officialSchemaErrors("v2/fe-f-v2.json", buildFactura(input({ contingency: { type: 1, reason: null } })))).toEqual([]);

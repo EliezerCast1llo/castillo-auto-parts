@@ -212,6 +212,38 @@ describe.skipIf(!process.env.DATABASE_URL)("correct order fiscal data", () => {
     expect(await db.orderFiscalData.findUnique({ where: { orderId: order.id } })).toMatchObject({ receiverName: "Taller MOCK-RECHAZO" });
   });
 
+  it("rechecks the sale after another transaction releases the order row", async () => {
+    const order = await paidOrder();
+    const sale = await db.invoiceDte.create({
+      data: {
+        orderId: order.id, kind: "SALE", status: "REJECTED", documentType: "03", attempts: 1,
+        generationCode: crypto.randomUUID(), controlNumber: `DTE-LOCK-${order.orderNumber}`,
+      },
+    });
+    let markLocked: () => void = () => {};
+    let releaseHold: () => void = () => {};
+    const locked = new Promise<void>((resolve) => { markLocked = resolve; });
+    const hold = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE "orderNumber" = ${order.orderNumber} FOR UPDATE`;
+      markLocked();
+      await new Promise<void>((resolve) => { releaseHold = resolve; });
+      await tx.invoiceDte.update({ where: { id: sale.id }, data: { status: "ISSUED", receptionSeal: "SELLO-PRUEBA" } });
+    }, { timeout: 10_000 });
+
+    await locked;
+    let early: unknown;
+    const correction = correctOrderFiscalData({ orderNumber: order.orderNumber, actor, fields: correctedCcf }).then(
+      (result) => { early ??= result; return result; },
+      (error: unknown) => { early ??= error; throw error; },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(early).toBeUndefined();
+    releaseHold();
+    await hold;
+    await expect(correction).rejects.toMatchObject({ code: "sealed" });
+    expect(await db.orderFiscalData.findUnique({ where: { orderId: order.id } })).toMatchObject({ receiverNrc: "11111111" });
+  }, 15_000);
+
   it("returns field errors and does not save an invalid NRC", async () => {
     const order = await paidOrder();
     await ensureOrderDte(order.orderNumber);
