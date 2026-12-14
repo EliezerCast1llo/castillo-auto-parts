@@ -121,6 +121,7 @@ export async function reissueRejectedSale(saleId: string, now = new Date()): Pro
   }
 
   const superseded = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${sale.orderId} FOR UPDATE`;
     const moved = await tx.invoiceDte.updateMany({ where: { id: saleId, status: "REJECTED", supersededAt: null }, data: { supersededAt: now } });
     if (moved.count) await dteEvent(tx, saleId, "superseded");
     return moved.count;

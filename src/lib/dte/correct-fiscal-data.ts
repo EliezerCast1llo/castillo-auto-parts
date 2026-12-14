@@ -68,6 +68,9 @@ export async function correctOrderFiscalData(input: {
   if (!FISCAL_ROLES.has(input.actor.role)) throw new FiscalCorrectionError("forbidden");
 
   return db.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Order" WHERE "orderNumber" = ${input.orderNumber} FOR UPDATE`;
+    if (locked.length === 0) throw new FiscalCorrectionError("not_found");
+
     const order = await tx.order.findUnique({
       where: { orderNumber: input.orderNumber },
       include: {

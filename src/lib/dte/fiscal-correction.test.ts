@@ -124,6 +124,12 @@ describe("validateFiscalCorrection", () => {
     const email = validateFiscalCorrection("03", { ...ccf, email: "no-es-correo" });
     expect(email.ok).toBe(false);
     if (!email.ok) expect(email.fieldErrors.email).toMatch(/correo/);
+
+    expect(validateFiscalCorrection("03", { ...ccf, email: "a@b.c" }).ok).toBe(true);
+    const shortFacturaEmail = validateFiscalCorrection("01", { email: "a@b.c" });
+    expect(shortFacturaEmail.ok).toBe(false);
+    if (!shortFacturaEmail.ok) expect(shortFacturaEmail.fieldErrors.email).toMatch(/6 y 100/);
+    expect(validateFiscalCorrection("01", { email: "ana@example.com" }).ok).toBe(true);
   });
 });
 

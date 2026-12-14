@@ -27,11 +27,13 @@ type Catalogs = { activities: ReadonlyArray<ActividadEconomica>; districts: Read
 export function FiscalCorrectionForm({
   documentType,
   initial,
+  orderContact,
   orderNumber,
   rejectionMessage,
 }: {
   documentType: "01" | "03";
   initial: FiscalFormValues;
+  orderContact: { name: string; phone: string; email: string };
   orderNumber: string;
   rejectionMessage: string | null;
 }) {
@@ -138,7 +140,7 @@ export function FiscalCorrectionForm({
         </Field>
       </div>
       <p className="mt-4 text-sm leading-6 text-muted-foreground">
-        Teléfono y correo son opcionales. Guardar no reemite el documento: si la venta está rechazada, pulsa Reemitir después.
+        Teléfono y correo son opcionales. Si dejas el nombre, el teléfono o el correo vacíos, el documento usa los de la orden: {orderContact.name}, {orderContact.phone}, {orderContact.email}. Guardar no reemite: si la venta está rechazada, pulsa Reemitir después.
       </p>
       <button className="mt-4 inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60" disabled={pending} type="submit">
         {pending ? "Guardando…" : "Guardar datos fiscales"}

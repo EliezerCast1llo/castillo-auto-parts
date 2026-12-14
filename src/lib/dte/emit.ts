@@ -34,6 +34,12 @@ import type { DteReceptionResult } from "./transmit";
 
 /** Tiempo tras el cual un intento sin terminar se considera abandonado y puede retomarse. */
 export const LEASE_MS = 2 * 60_000;
+/** Cadencia del cron. Una orden pagada más nueva todavía puede emitir sola. */
+export const DTE_SWEEP_MS = 5 * 60_000;
+
+export function dteSweepCutoff(now = Date.now()) {
+  return new Date(now - DTE_SWEEP_MS);
+}
 export const IN_FLIGHT: InvoiceStatus[] = ["DRAFT", "SIGNING", "TRANSMITTING"];
 export const PAID_ORDER_STATUSES = ["PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED"] as const;
 
@@ -86,9 +92,11 @@ async function createDraft(order: OrderForDte, profile: FiscalProfile) {
   if (requested !== TIPO_DTE.FACTURA && requested !== TIPO_DTE.CCF) throw new DteBuildError("document type not supported");
   const environment = environmentOf(profile);
   const emisor = emisorOf(profile);
-  const fiscal = order.fiscalData;
   try {
     return await db.$transaction(async (tx) => {
+      // La corrección fiscal bloquea la misma fila. Releer aquí usa el dato ya confirmado.
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id} FOR UPDATE`;
+      const fiscal = await tx.orderFiscalData.findUnique({ where: { orderId: order.id } });
       const correlative = await nextCorrelative(tx, {
         documentType: requested, establishmentCode: profile.establishmentCode, pointOfSaleCode: profile.pointOfSaleCode,
       });

@@ -78,7 +78,13 @@ export default async function CorrectFiscalDataPage({ params }: Props) {
             {fiscalCorrectionDeniedMessage(blocked ?? "not_correctable")}
           </p>
         ) : (
-          <FiscalCorrectionForm documentType={documentType} initial={initial} orderNumber={order.orderNumber} rejectionMessage={rejectionMessage} />
+          <FiscalCorrectionForm
+            documentType={documentType}
+            initial={initial}
+            orderContact={{ name: order.customerName, phone: order.customerPhone, email: order.customerEmail }}
+            orderNumber={order.orderNumber}
+            rejectionMessage={rejectionMessage}
+          />
         )}
       </div>
     </main>
