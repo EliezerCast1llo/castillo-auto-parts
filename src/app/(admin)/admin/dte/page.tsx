@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { DTE_VIEWS, dteCounts, dteViewWhere, parseDteView, type DteView } from "@/lib/dte/admin";
 import { DTE_ALERT_LABELS } from "@/lib/dte/alerts";
 import { dteMode } from "@/lib/dte/config";
-import { IN_FLIGHT } from "@/lib/dte/emit";
+import { IN_FLIGHT, PAID_ORDER_STATUSES } from "@/lib/dte/emit";
 import { DTE_ERROR_LABELS, DTE_KIND_LABELS, DTE_TYPE_LABELS, dteStatusLabel } from "@/lib/dte/labels";
 import { defaultLocale } from "@/lib/i18n/config";
 import { formatCurrency } from "@/lib/money";
@@ -28,7 +28,7 @@ export default async function AdminDtePage({ searchParams }: Props) {
   const message = statusMessage(firstValue(params.estado));
   const manual = dteMode() === "manual";
 
-  const [invoices, counts, alerts] = await Promise.all([
+  const [invoices, counts, alerts, pendingOrders] = await Promise.all([
     db.invoiceDte.findMany({
       where: dteViewWhere(view),
       orderBy: { createdAt: "desc" },
@@ -41,6 +41,16 @@ export default async function AdminDtePage({ searchParams }: Props) {
     }),
     dteCounts(),
     db.dteAlert.findMany({ orderBy: { createdAt: "desc" }, take: 8 }),
+    manual ? Promise.resolve([]) : db.order.findMany({
+      where: {
+        status: { in: [...PAID_ORDER_STATUSES] },
+        payment: { status: "PAID" },
+        invoices: { none: { kind: "SALE", supersededAt: null } },
+      },
+      orderBy: { paidAt: "desc" },
+      take: PAGE_SIZE,
+      select: { orderNumber: true, fiscalData: { select: { requestedDocumentType: true } } },
+    }),
   ]);
 
   return (
@@ -79,6 +89,29 @@ export default async function AdminDtePage({ searchParams }: Props) {
         </section>
 
         <section className="mt-5 grid gap-5 lg:grid-cols-[1fr_320px]">
+          <div>
+          {pendingOrders.length > 0 ? (
+            <div className="mb-5 rounded-md border border-border bg-card p-5">
+              <h2 className="text-lg font-bold text-primary">Órdenes pagadas sin documento</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                No se pudo armar la venta. Completa los datos fiscales y el siguiente intento la emite.
+              </p>
+              <ul className="mt-3 divide-y divide-border text-sm">
+                {pendingOrders.map((order) => (
+                  <li className="flex flex-wrap items-center justify-between gap-3 py-3" key={order.orderNumber}>
+                    <span>
+                      <span className="font-bold">{order.orderNumber}</span>
+                      {order.fiscalData?.requestedDocumentType === "03" ? " · CCF incompleto" : ""}
+                    </span>
+                    <Link className="inline-flex h-9 items-center rounded-md border border-border px-3 font-semibold" href={`/admin/dte/corregir/${order.orderNumber}`}>
+                      Corregir datos fiscales
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="rounded-md border border-border bg-card shadow-ca-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-5">
               <div className="flex items-center gap-2">
@@ -141,11 +174,16 @@ export default async function AdminDtePage({ searchParams }: Props) {
                           </form>
                         ) : null}
                         {reissuable ? (
-                          <form action={reissueDteAction}>
-                            <input name="invoiceId" type="hidden" value={invoice.id} />
-                            <input name="vista" type="hidden" value={view} />
-                            <button className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-semibold text-white">Reemitir</button>
-                          </form>
+                          <>
+                            <Link className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-semibold" href={`/admin/dte/corregir/${invoice.order.orderNumber}`}>
+                              Corregir datos fiscales
+                            </Link>
+                            <form action={reissueDteAction}>
+                              <input name="invoiceId" type="hidden" value={invoice.id} />
+                              <input name="vista" type="hidden" value={view} />
+                              <button className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-semibold text-white">Reemitir</button>
+                            </form>
+                          </>
                         ) : null}
                       </div>
                     </li>
@@ -162,12 +200,13 @@ export default async function AdminDtePage({ searchParams }: Props) {
               </div>
             )}
           </div>
+          </div>
 
           <aside className="space-y-5">
             <div className="rounded-md border border-border bg-card p-5 text-sm">
               <h2 className="text-lg font-bold text-primary">Cómo se resuelve</h2>
               <ul className="mt-3 space-y-2 leading-6 text-muted-foreground">
-                <li><strong className="text-foreground">Rechazado:</strong> corrige la causa (datos fiscales de la orden o perfil fiscal) y reemite. Sale un documento nuevo, con otro número de control.</li>
+                <li><strong className="text-foreground">Rechazado:</strong> abre Corregir datos fiscales, guarda la corrección y luego reemite. Sale un documento nuevo, con otro número de control.</li>
                 <li><strong className="text-foreground">En proceso con error:</strong> el cron lo reintenta cada cinco minutos; Reintentar lo hace ya.</li>
                 <li><strong className="text-foreground">Contingencia:</strong> el cron avisa a Hacienda y envía el lote cuando vuelve a responder.</li>
               </ul>
@@ -236,6 +275,8 @@ function statusMessage(estado: string | undefined): { text: string; tone: "ok" |
     not_retryable: { text: "Ese documento ya no está en proceso: no hay nada que reintentar.", tone: "error" },
     not_reissuable: { text: "Solo se reemite una venta rechazada que no se haya reemitido ya.", tone: "error" },
     late_seal_pending: { text: "Ese rechazo puede esconder un sello de un envío anterior. Espera media hora a que la reconciliación lo confirme y vuelve a intentarlo.", tone: "error" },
+    fiscal_saved_rejected: { text: "Datos fiscales guardados. Pulsa Reemitir para generar un documento nuevo con estos datos.", tone: "ok" },
+    fiscal_saved_pending: { text: "Datos fiscales guardados. El siguiente intento de emisión usará estos datos.", tone: "ok" },
     manual_mode: { text: "La emisión directa está apagada.", tone: "error" },
     unavailable: { text: "No pudimos consultar a Hacienda antes de reemitir. Inténtalo de nuevo en unos minutos.", tone: "error" },
     error: { text: "No se pudo completar la acción. Quedó registrado en los logs.", tone: "error" },
