@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import { MapPin } from "lucide-react";
 import Link from "next/link";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -67,7 +68,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
                 <h2 className="text-lg font-bold text-primary">Retiro en bodega</h2>
               </div>
 
-              <form action={updatePickupSettings} className="mt-4 space-y-4">
+              <AdminMutationForm action={updatePickupSettings} className="mt-4 space-y-4">
                 <div className="grid gap-4 md:grid-cols-2">
                   <SettingsField
                     defaultValue={pickupLocation?.name ?? defaultPickupLocation.name}
@@ -109,17 +110,17 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
                 <button className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-white">
                   Guardar retiro
                 </button>
-              </form>
+              </AdminMutationForm>
             </section>
 
             <section className="rounded-md border border-border bg-card p-5">
               <h2 className="text-lg font-bold text-primary">Promoción de envío gratis</h2>
               <p className="mt-2 text-sm">Apagada por defecto. La tienda paga la tarifa real y el cliente paga $0 cuando cumple el mínimo de productos.</p>
-              <form action={updateShippingPromotion} className="mt-4 space-y-4">
+              <AdminMutationForm action={updateShippingPromotion} className="mt-4 space-y-4">
                 <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="enabled" value="true" defaultChecked={promotion?.enabled ?? false} /> Activar promoción</label>
                 <SettingsField label="Compra mínima USD (con IVA, sin envío)" name="minimumSubtotal" type="number" min="0" step="0.01" defaultValue={((promotion?.minimumSubtotalCents ?? 0) / 100).toFixed(2)} required />
                 <button className="min-h-11 rounded-md bg-primary px-4 font-semibold text-white">Guardar promoción</button>
-              </form>
+              </AdminMutationForm>
             </section>
 
             <section className="rounded-md border border-border bg-card p-5 lg:col-span-2">
@@ -127,7 +128,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
               <p className="mt-2 text-sm">
                 Opciones que cambian cómo funciona la tienda sin tocar el entorno ni volver a desplegar.
               </p>
-              <form action={updateStoreSettings} className="mt-4 space-y-4">
+              <AdminMutationForm action={updateStoreSettings} className="mt-4 space-y-4">
                 {(Object.keys(STORE_SETTINGS) as StoreSettingName[]).map((name) => (
                   <label className="flex items-start gap-3 text-sm" key={name}>
                     {/* El par oculto/casilla es necesario: una casilla sin marcar
@@ -151,7 +152,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
                 <button className="min-h-11 rounded-md bg-primary px-4 font-semibold text-white">
                   Guardar comportamiento
                 </button>
-              </form>
+              </AdminMutationForm>
             </section>
           </div>
         </section>

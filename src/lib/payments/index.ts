@@ -1,3 +1,4 @@
+import { isDemoMode } from "../site-mode";
 import { mockPaymentProvider } from "./mock-provider";
 import { OperationalError } from "../operational-error";
 import { isIsolatedE2EEnvironment } from "../production-environment";
@@ -24,6 +25,7 @@ export function getPaymentProvider(
   providerId = process.env.PAYMENT_PROVIDER,
   environment = process.env.NODE_ENV,
 ): PaymentProvider {
+  if (isDemoMode()) throw new OperationalError("CONFIG_INVALID", "Payments are disabled in demo mode.");
   const resolvedProviderId = resolvePaymentProviderId(providerId);
 
   if (resolvedProviderId === "mock") {

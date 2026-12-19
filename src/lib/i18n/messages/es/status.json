@@ -12,7 +12,8 @@
     "two_factor_restart": "La verificación venció. Inicia sesión de nuevo.",
     "two_factor_sent": "Te enviamos un código nuevo. Revisa tu correo.",
     "two_factor_unavailable": "No pudimos enviar el código. Intenta de nuevo en unos minutos.",
-    "weak_password": "La contraseña debe tener al menos 8 caracteres."
+    "weak_password": "La contraseña debe tener al menos 8 caracteres.",
+    "demo_disabled": "El registro de clientes está deshabilitado en esta demostración."
   },
   "account": {
     "success": {
@@ -35,7 +36,8 @@
     "db_unavailable": "No pudimos crear el pedido. Intenta de nuevo.",
     "duplicate_in_progress": "Tu pedido se está procesando. Espera unos segundos y vuelve a confirmar: se retomará el mismo pedido, no se duplica.",
     "invalid": "Revisa los datos del formulario.",
-    "payment_unavailable": "No pudimos iniciar el pago. Intenta nuevamente."
+    "payment_unavailable": "No pudimos iniciar el pago. Intenta nuevamente.",
+    "demo_disabled": "Puedes explorar el proceso de compra. El pago está deshabilitado y no se creará ninguna orden."
   },
   "cart": {
     "added": "Producto agregado al carrito.",
@@ -50,7 +52,8 @@
     "stock_alert_rate_limited": "Demasiados intentos. Intenta en unos minutos.",
     "stock_issue": "Revisa disponibilidad antes de continuar.",
     "unavailable": "Este producto ya no está disponible.",
-    "updated": "Carrito actualizado."
+    "updated": "Carrito actualizado.",
+    "stock_alert_demo_disabled": "Los avisos de disponibilidad están deshabilitados en esta demostración."
   },
   "addresses": {
     "created": "Dirección guardada correctamente.",

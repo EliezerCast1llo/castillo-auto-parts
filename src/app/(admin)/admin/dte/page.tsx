@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import { FileWarning, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -167,22 +168,22 @@ export default async function AdminDtePage({ searchParams }: Props) {
                           </>
                         ) : null}
                         {retryable ? (
-                          <form action={retryDteAction}>
+                          <AdminMutationForm action={retryDteAction}>
                             <input name="invoiceId" type="hidden" value={invoice.id} />
                             <input name="vista" type="hidden" value={view} />
                             <button className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-semibold text-white">Reintentar</button>
-                          </form>
+                          </AdminMutationForm>
                         ) : null}
                         {reissuable ? (
                           <>
                             <Link className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-semibold" href={`/admin/dte/corregir/${invoice.order.orderNumber}`}>
                               Corregir datos fiscales
                             </Link>
-                            <form action={reissueDteAction}>
+                            <AdminMutationForm action={reissueDteAction}>
                               <input name="invoiceId" type="hidden" value={invoice.id} />
                               <input name="vista" type="hidden" value={view} />
                               <button className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-semibold text-white">Reemitir</button>
-                            </form>
+                            </AdminMutationForm>
                           </>
                         ) : null}
                       </div>
@@ -211,10 +212,10 @@ export default async function AdminDtePage({ searchParams }: Props) {
                 <li><strong className="text-foreground">Contingencia:</strong> el cron avisa a Hacienda y envía el lote cuando vuelve a responder.</li>
               </ul>
               {!manual ? (
-                <form action={runDteSweepAction} className="mt-4">
+                <AdminMutationForm action={runDteSweepAction} className="mt-4">
                   <input name="vista" type="hidden" value={view} />
                   <button className="inline-flex h-10 w-full items-center justify-center rounded-md border border-border px-3 font-semibold">Ejecutar el barrido ahora</button>
-                </form>
+                </AdminMutationForm>
               ) : null}
             </div>
 

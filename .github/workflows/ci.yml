@@ -146,6 +146,9 @@ jobs:
       - name: Run Playwright tests
         run: npm run test:e2e
 
+      - name: Demo production startup and read-only storefront
+        run: npm run test:demo
+
       - name: Google Ads purchase with a mocked tag
         env:
           NEXT_PUBLIC_GOOGLE_ADS_ID: AW-123456789

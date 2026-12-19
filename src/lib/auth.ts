@@ -13,6 +13,7 @@
  * Tipos extendidos en src/types/next-auth.d.ts
  */
 
+import { isDemoOAuthSignInAllowed } from "./demo-oauth";
 import "server-only";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
@@ -80,7 +81,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
 
   callbacks: {
-    signIn({ account, profile }) {
+    async signIn({ account, profile }) {
+      if (!(await isDemoOAuthSignInAllowed(account?.provider, account?.providerAccountId))) return false;
       return canSignInWithOAuthProfile({
         provider: account?.provider,
         profile,

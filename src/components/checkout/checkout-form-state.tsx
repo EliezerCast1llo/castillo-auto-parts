@@ -15,10 +15,10 @@ export function CheckoutFormState({ action, children }: { action: (form: FormDat
     }
   }}>{children}</form></CheckoutShippingState.Provider>;
 }
-export function CheckoutPayButton({ children }: { children: ReactNode }) {
+export function CheckoutPayButton({ children, disabled = false }: { children: ReactNode; disabled?: boolean }) {
   const { blocked } = useCheckoutShippingState();
   const { pending } = useFormStatus();
-  return <button disabled={blocked || pending} className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-ca-navy-950 text-sm font-black text-white shadow-ca-button-hover transition hover:bg-ca-navy-800 disabled:opacity-50">
+  return <button disabled={disabled || blocked || pending} className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-ca-navy-950 text-sm font-black text-white shadow-ca-button-hover transition hover:bg-ca-navy-800 disabled:opacity-50">
     <PackageCheck className="h-4 w-4" strokeWidth={2} />{children}
   </button>;
 }

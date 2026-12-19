@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { Link } from "@/lib/i18n/navigation";
 import {
   AlertCircle,
@@ -276,7 +277,7 @@ function LineIssue({ line, t }: { line: CartLine; t: CartTranslator }) {
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
         {message}
       </div>
-      <form action={createStockAlert} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+      {isDemoMode() ? <p className="mt-3 text-sm" role="status">{t("demoStockAlert")}</p> : <form action={createStockAlert} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <input name="sku" type="hidden" value={line.product.sku} />
         <input name="requestedQuantity" type="hidden" value={line.quantity} />
         <input
@@ -296,7 +297,7 @@ function LineIssue({ line, t }: { line: CartLine; t: CartTranslator }) {
         <button className="h-10 rounded-xl bg-ca-navy-950 px-4 text-sm font-black text-white transition hover:bg-ca-navy-800">
           {t("alert.submit")}
         </button>
-      </form>
+      </form>}
     </div>
   );
 }

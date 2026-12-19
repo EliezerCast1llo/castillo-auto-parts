@@ -112,5 +112,6 @@
     "address": "Tax address",
     "loading": "Loading…",
     "taxCreditNote": "Check these details: the document is issued exactly as you type them."
-  }
+  },
+  "demoNotice": "You can explore the checkout process. Payment is disabled and no order will be created."
 }

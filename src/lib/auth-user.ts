@@ -7,6 +7,7 @@
  * - Reset de contraseña via VerificationToken
  */
 
+import { isDemoMode } from "./site-mode";
 import { randomBytes } from "node:crypto";
 import type { UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -49,7 +50,7 @@ export async function getCustomerSession(): Promise<CustomerSession | null> {
 
 export type RegisterResult =
   | { status: "ok"; userId: string }
-  | { status: "email_exists" | "invalid" };
+  | { status: "email_exists" | "invalid" | "demo_disabled" };
 
 export async function registerCustomer(input: {
   name: string;
@@ -59,6 +60,7 @@ export async function registerCustomer(input: {
   /** Idioma para los correos que no nacen de un request suyo, como los avisos de stock. */
   locale?: Locale;
 }): Promise<RegisterResult> {
+  if (isDemoMode()) return { status: "demo_disabled" };
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
 

@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { UserPlus } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { RegisterForm } from "@/components/auth/register-form";
@@ -27,6 +28,7 @@ type RegisterPageProps = {
 
 export default async function RegisterPage({ params: routeParams, searchParams }: RegisterPageProps) {
   const locale = await resolveAndPublishRouteLocale(routeParams);
+  const t = await getTranslations({ locale, namespace: "Auth" });
   const session = await auth();
   const params = searchParams ? await searchParams : {};
   const nextPath = getSafeCustomerNextPath(firstValue(params.next));
@@ -52,7 +54,7 @@ export default async function RegisterPage({ params: routeParams, searchParams }
           </div>
 
           <div className="mt-6 rounded-2xl border border-ca-border bg-white p-6 shadow-ca-premium">
-            <RegisterForm nextPath={nextPath} errorMessage={errorMessage} />
+            {isDemoMode() ? <p role="status">{t("demoRegistration")}</p> : <RegisterForm nextPath={nextPath} errorMessage={errorMessage} />}
           </div>
         </div>
       </section>

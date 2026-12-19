@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { adminProductFieldErrors } from "@/lib/admin-product-validation";
 import { InventoryStatus, Prisma } from "@prisma/client";
 import { revalidatePath, updateTag } from "next/cache";
@@ -67,6 +68,7 @@ export async function createAdminProduct(
   formData: FormData,
 ): Promise<AdminProductFormState> {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
   if (!isValidCatalogSku(formString(formData, "sku"))) {
     return { status: "error", code: "invalid_sku" };
   }
@@ -142,6 +144,7 @@ export async function updateAdminProduct(
 ): Promise<AdminProductFormState> {
   const productId = formString(formData, "productId");
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const input = parseAdminProductFormData(formData);
   if (!productId) redirect(`/admin/products?estado=invalid`);
@@ -228,6 +231,7 @@ export async function updateAdminProduct(
 export async function updateAdminProductInventory(formData: FormData) {
   const productId = formString(formData, "productId");
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const quantityOnHand = parseInteger(formString(formData, "quantityOnHand"));
   const reorderPoint = parseInteger(formString(formData, "reorderPoint"));

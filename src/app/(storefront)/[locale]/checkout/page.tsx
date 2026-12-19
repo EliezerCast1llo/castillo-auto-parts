@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { checkoutBoxfulLocations } from "@/lib/boxful/locations";
 import { cookies } from "next/headers";
 import { Link } from "@/lib/i18n/navigation";
@@ -300,7 +301,13 @@ function CheckoutForm({
         </label>
       </section>
 
-      <CheckoutPayButton>{t("form.submit")}</CheckoutPayButton>
+      {isDemoMode() ? (
+        <div className="space-y-3 rounded-xl border border-ca-border bg-white p-4">
+          <p role="status">{t("demoNotice")}</p>
+          <a className="inline-flex min-h-11 items-center font-bold underline" href={buildContactLinks().whatsapp}>WhatsApp</a>
+        </div>
+      ) : null}
+      <CheckoutPayButton disabled={isDemoMode()}>{t("form.submit")}</CheckoutPayButton>
     </CheckoutFormState>
   );
 }

@@ -1,3 +1,4 @@
+import { DemoReadOnly } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -78,7 +79,7 @@ export default async function CorrectFiscalDataPage({ params }: Props) {
             {fiscalCorrectionDeniedMessage(blocked ?? "not_correctable")}
           </p>
         ) : (
-          <FiscalCorrectionForm documentType={documentType} initial={initial} orderNumber={order.orderNumber} rejectionMessage={rejectionMessage} />
+          <DemoReadOnly><FiscalCorrectionForm documentType={documentType} initial={initial} orderNumber={order.orderNumber} rejectionMessage={rejectionMessage} /></DemoReadOnly>
         )}
       </div>
     </main>

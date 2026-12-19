@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { runBoxfulMaintenance } from "@/lib/boxful/alerts";
 import { runDteMaintenance } from "@/lib/dte/maintenance";
 import { checkPendingPaymentBacklog } from "@/lib/pending-payment-monitoring";
@@ -33,8 +34,8 @@ async function expireReservations(request: Request) {
     await checkPendingPaymentBacklog();
     const released = await expirePaymentReservations();
     const purgedTwoFactorChallenges = await purgeTwoFactorChallenges();
-    if (process.env.SHIPPING_PROVIDER === "boxful") after(runBoxfulMaintenance);
-    if ((process.env.DTE_MODE || "manual").trim().toLowerCase() !== "manual") after(() => runDteMaintenance());
+    if (!isDemoMode() && process.env.SHIPPING_PROVIDER === "boxful") after(runBoxfulMaintenance);
+    if (!isDemoMode() && (process.env.DTE_MODE || "manual").trim().toLowerCase() !== "manual") after(() => runDteMaintenance());
     await logInfo({ context: "reservation_cron", outcome: "completed" });
     return NextResponse.json(
       { ok: true, purgedTwoFactorChallenges, released },

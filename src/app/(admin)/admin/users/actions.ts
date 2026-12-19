@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { redirect } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import { requireAdminRole } from "@/lib/admin-auth";
@@ -19,6 +20,7 @@ import {
 
 export async function createAdminUserAction(formData: FormData) {
   const adminUser = await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const email = formString(formData, "email").toLowerCase().trim();
   const name = formString(formData, "name").trim();
@@ -68,6 +70,7 @@ export async function createAdminUserAction(formData: FormData) {
 
 export async function updateAdminUserAction(formData: FormData) {
   const adminUser = await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const id = formString(formData, "id");
   const name = formString(formData, "name").trim();

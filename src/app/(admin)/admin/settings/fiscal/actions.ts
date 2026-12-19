@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAdminAuditLog } from "@/lib/admin-audit";
@@ -15,6 +16,7 @@ const MAX_CERTIFICATE_BYTES = 64 * 1024;
 
 export async function updateFiscalProfile(formData: FormData) {
   const adminUser = await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   // Las contrasenas no se recortan: un espacio puede ser parte de ellas.
   const raw = Object.fromEntries(FISCAL_PROFILE_FIELDS.map((field) => {

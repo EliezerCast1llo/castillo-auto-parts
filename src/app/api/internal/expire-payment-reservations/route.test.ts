@@ -65,3 +65,16 @@ describe("reservation expiration authorization", () => {
     expect(expire).toHaveBeenCalledOnce();
   });
 });
+
+it("demo preserves authenticated expiration without scheduling provider or fiscal work", async () => {
+  vi.stubEnv("SITE_MODE", "demo");
+  vi.stubEnv("SHIPPING_PROVIDER", "boxful");
+  vi.stubEnv("DTE_MODE", "mh");
+  vi.stubEnv("RESERVATION_CRON_SECRET", "fixture-secret");
+  expire.mockResolvedValue(0); purge.mockResolvedValue(0);
+  expect((await POST(new Request("https://shop.test/api/internal/expire-payment-reservations"))).status).toBe(401);
+  expect(expire).not.toHaveBeenCalled();
+  expect((await POST(new Request("https://shop.test/api/internal/expire-payment-reservations", { headers: { authorization: "Bearer fixture-secret" } }))).status).toBe(200);
+  expect(expire).toHaveBeenCalledOnce();
+  expect(deferred).not.toHaveBeenCalled();
+});

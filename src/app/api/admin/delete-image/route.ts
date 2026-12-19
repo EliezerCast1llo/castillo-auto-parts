@@ -19,6 +19,7 @@
  *   3. Si el producto se queda sin imágenes o sin primaria, se reajusta automáticamente.
  */
 
+import { isDemoMode } from "@/lib/site-mode";
 import { logError } from "@/lib/logger";
 import { type NextRequest, NextResponse } from "next/server";
 import { getAdminUserForHandler } from "@/lib/admin-auth";
@@ -34,6 +35,7 @@ export async function DELETE(request: NextRequest) {
   // 1. Autenticación y autorización admin (solo ADMIN y MARKETING)
   const auth = await getAdminUserForHandler("ADMIN", "MARKETING");
   if ("response" in auth) return auth.response;
+  if (isDemoMode()) return NextResponse.json({ error: "Panel de demostración: solo lectura." }, { status: 403 });
 
   // 2. Rate limit por usuario admin (no por IP spoofeable, que dejaría fuera a un
   //    admin). Tras auth, la key es su id: no falsificable, no afecta a otros.

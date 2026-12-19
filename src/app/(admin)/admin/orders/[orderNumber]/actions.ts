@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { sendRefundNotification } from "@/lib/email/refund";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -19,6 +20,7 @@ export async function updateAdminOrderStatus(formData: FormData) {
   const status = parseAdminOrderStatus(formString(formData, "status"));
 
   const adminUser = await requireAdminRole("ADMIN", "SALES", "WAREHOUSE", "SUPPORT", "ACCOUNTING");
+  assertAdminWriteEnabled();
   // Solo administracion y contabilidad deciden sobre un documento fiscal. Para los demas
   // roles la orden cambia y la decision queda pendiente.
   const decidesFiscal = adminUser.role === "ADMIN" || adminUser.role === "ACCOUNTING";
@@ -58,6 +60,7 @@ export async function updateAdminOrderStatus(formData: FormData) {
 
 export async function retryBoxfulShipment(formData: FormData) {
   await requireAdminRole("ADMIN", "WAREHOUSE");
+  assertAdminWriteEnabled();
   const orderNumber = formString(formData, "orderNumber");
   if (!/^CAP-[A-Z0-9-]+$/.test(orderNumber)) redirect("/admin/orders");
   const { ensureBoxfulShipment } = await import("@/lib/boxful/shipments");

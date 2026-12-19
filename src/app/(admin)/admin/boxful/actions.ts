@@ -1,4 +1,5 @@
 "use server";
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { writeAdminAuditLog } from "@/lib/admin-audit";
 
 export async function saveBoxfulLocation(form: FormData) {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
   const input = z.object({ department: z.string().max(80), municipality: z.string().max(80), stateId: z.string().max(120), cityId: z.string().max(120) }).safeParse(Object.fromEntries(form));
   if (!input.success || !isNationalAddress(input.data.department, input.data.municipality)) redirect("/admin/boxful?estado=invalid");
   try {
@@ -29,12 +31,14 @@ export async function saveBoxfulLocation(form: FormData) {
 }
 export async function deleteBoxfulLocation(form: FormData) {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
   const id = String(form.get("id") || "");
   await db.boxfulLocation.deleteMany({ where: { id, accountScope: boxfulConfig().scope } });
   revalidatePath("/admin/boxful");
 }
 export async function recordBoxfulTopup(form: FormData) {
   await requireAdminRole("ADMIN", "ACCOUNTING");
+  assertAdminWriteEnabled();
   const parsed = z.object({ id: z.string().uuid(), amountCents: z.coerce.number().int().positive().max(100_000_000) }).safeParse(Object.fromEntries(form));
   if (!parsed.success) redirect("/admin/boxful?estado=invalid");
   try {

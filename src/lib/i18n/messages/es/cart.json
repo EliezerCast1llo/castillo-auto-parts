@@ -61,5 +61,6 @@
   },
   "quantityControl": {
     "quantityAriaLabel": "Cantidad"
-  }
+  },
+  "demoStockAlert": "Los avisos de disponibilidad están deshabilitados en esta demostración."
 }

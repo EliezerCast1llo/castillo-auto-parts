@@ -12,7 +12,8 @@
     "two_factor_restart": "The verification expired. Sign in again.",
     "two_factor_sent": "We sent you a new code. Check your email.",
     "two_factor_unavailable": "We could not send the code. Try again in a few minutes.",
-    "weak_password": "Your password must be at least 8 characters long."
+    "weak_password": "Your password must be at least 8 characters long.",
+    "demo_disabled": "Customer registration is disabled in this demo."
   },
   "account": {
     "success": {
@@ -35,7 +36,8 @@
     "db_unavailable": "We could not create your order. Please try again.",
     "duplicate_in_progress": "Your order is being processed. Wait a few seconds and confirm again: the same order is resumed, it is not duplicated.",
     "invalid": "Please review the form details.",
-    "payment_unavailable": "We could not start the payment. Please try again."
+    "payment_unavailable": "We could not start the payment. Please try again.",
+    "demo_disabled": "You can explore the checkout process. Payment is disabled and no order will be created."
   },
   "cart": {
     "added": "Product added to your cart.",
@@ -50,7 +52,8 @@
     "stock_alert_rate_limited": "Too many attempts. Try again in a few minutes.",
     "stock_issue": "Check availability before continuing.",
     "unavailable": "This product is no longer available.",
-    "updated": "Cart updated."
+    "updated": "Cart updated.",
+    "stock_alert_demo_disabled": "Stock alerts are disabled in this demo."
   },
   "addresses": {
     "created": "Address saved successfully.",
