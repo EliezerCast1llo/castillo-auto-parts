@@ -61,5 +61,6 @@
   },
   "quantityControl": {
     "quantityAriaLabel": "Quantity"
-  }
+  },
+  "demoStockAlert": "Stock alerts are disabled in this demo."
 }

@@ -1,5 +1,6 @@
 "use server";
 
+import { isDemoMode } from "@/lib/site-mode";
 import { logInfo, logError, observeOperation } from "@/lib/logger";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -16,6 +17,10 @@ import { db } from "@/lib/db";
 import { createGuestCheckoutFromCart } from "@/lib/orders";
 
 export async function createGuestOrder(formData: FormData) {
+  if (isDemoMode()) {
+    const locale = await getActionLocale();
+    localeRedirect({ href: { pathname: "/checkout", query: { estado: "demo_disabled" } }, locale });
+  }
   const session = await auth();
   const userId = session?.user?.id;
   const idempotencyKey = normalizeCheckoutIdempotencyKey(formData.get("idempotencyKey"));

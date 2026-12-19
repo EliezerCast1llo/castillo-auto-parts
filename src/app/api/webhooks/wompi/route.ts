@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { logError, logInfo, logWarn, observeOperation } from "@/lib/logger";
 import { NextResponse } from "next/server";
 import { processPaymentWebhookEvent } from "@/lib/payment-events";
@@ -13,6 +14,7 @@ import {
 // (InvalidWompiWebhookSignatureError → 401), que rechaza floods inválidos barato y
 // ANTES de cualquier escritura en DB.
 export async function POST(request: Request) {
+  if (isDemoMode()) return new Response(null, { status: 404 });
   return observeOperation("wompi_webhook", async (correlationId) => {
     const respond = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "x-correlation-id": correlationId } });
     try {

@@ -29,6 +29,7 @@
  * `requireAdminRole()` (defensa en profundidad).
  */
 
+import { isDemoMode } from "@/lib/site-mode";
 import createIntlMiddleware from "next-intl/middleware";
 import { type NextRequest, NextResponse } from "next/server";
 import { isRoleAllowedForAdminPath } from "@/lib/admin-route-roles";
@@ -249,6 +250,7 @@ function withCspHeaders(response: NextResponse, csp: string, nonce: string) {
       : "Content-Security-Policy-Report-Only";
   response.headers.set(headerName, csp);
   response.headers.set("x-nonce", nonce);
+  if (isDemoMode()) response.headers.set("X-Robots-Tag", "noindex, nofollow");
   return response;
 }
 

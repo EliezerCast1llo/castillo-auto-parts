@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { revalidateStorefrontPath } from "@/lib/i18n/revalidate";
@@ -20,6 +21,7 @@ import {
 
 export async function updatePickupSettings(formData: FormData) {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const name = formString(formData, "name");
   const address = formString(formData, "address");
@@ -84,6 +86,7 @@ export async function updatePickupSettings(formData: FormData) {
 
 export async function createDeliveryZone(formData: FormData) {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const input = parseDeliveryZoneFormData(formData);
   if (!input) redirect("/admin/settings?estado=invalid_zone");
@@ -112,6 +115,7 @@ export async function createDeliveryZone(formData: FormData) {
 
 export async function updateDeliveryZone(formData: FormData) {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const zoneId = formString(formData, "zoneId");
   const input = parseDeliveryZoneFormData(formData);
@@ -219,6 +223,7 @@ function parseInteger(value: string) {
 
 export async function updateShippingPromotion(formData: FormData) {
   const actor = await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
   const minimumSubtotalCents = parseAdminPriceCents(formString(formData, "minimumSubtotal"));
   if (minimumSubtotalCents === null || !Number.isSafeInteger(minimumSubtotalCents) || minimumSubtotalCents > 2147483647) redirect("/admin/settings?estado=invalid_promotion");
   const data = { enabled: formData.get("enabled") === "true", minimumSubtotalCents };
@@ -241,6 +246,7 @@ export async function updateShippingPromotion(formData: FormData) {
  */
 export async function updateStoreSettings(formData: FormData) {
   await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
 
   const names = Object.keys(STORE_SETTINGS) as StoreSettingName[];
   const values = Object.fromEntries(

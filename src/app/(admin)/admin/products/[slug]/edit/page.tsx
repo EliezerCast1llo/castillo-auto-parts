@@ -1,3 +1,4 @@
+import { DemoReadOnly } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -92,7 +93,7 @@ export default async function EditAdminProductPage({
               `Decimal` de Prisma —`ivaRate`— que no se puede serializar para
               cruzar esa frontera: Next avisa y el valor llega deformado. Lo que
               el formulario no declara, no viaja. */}
-          <AdminProductForm
+          <DemoReadOnly><AdminProductForm
             action={updateAdminProduct}
             categories={categories}
             product={{
@@ -128,9 +129,9 @@ export default async function EditAdminProductPage({
               widthMm: product.widthMm,
             }}
             submitLabel="Guardar producto"
-          />
+          /></DemoReadOnly>
           {/* Gestión de imágenes — solo disponible en edición, requiere product.id existente */}
-          <ProductImageManager
+          <DemoReadOnly><ProductImageManager
             productId={product.id}
             initialImages={product.images.map(
               (img): ProductImageData => ({
@@ -141,7 +142,7 @@ export default async function EditAdminProductPage({
                 sortOrder: img.sortOrder,
               }),
             )}
-          />
+          /></DemoReadOnly>
         </section>
       </div>
     </main>

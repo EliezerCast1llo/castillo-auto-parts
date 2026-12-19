@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import type { OrderStatus } from "@prisma/client";
 import { ArrowLeft, CreditCard, MapPin, PackageCheck, Truck } from "lucide-react";
 import Link from "next/link";
@@ -157,7 +158,7 @@ export default async function AdminOrderDetailPage({
                   <p>{order.shipment.creationState === "UNKNOWN" ? "Respuesta incierta. Solo se consultará la guía existente; no se creará otra automáticamente." : order.shipment.creationState === "FAILED" ? "Pagado, envío pendiente. Corrige el rechazo antes de reintentar." : order.shipment.creationState === "CREATED" ? "Guía creada" : "Envío pendiente"}</p>
                   {order.shipment.trackingUrl ? <a className="underline" target="_blank" rel="noreferrer" href={order.shipment.trackingUrl}>Rastrear envío</a> : null}
                   {order.shipment.labelUrl ? <a className="ml-3 underline" target="_blank" rel="noreferrer" href={order.shipment.labelUrl}>Etiqueta PDF</a> : null}
-                  {order.payment?.status === "PAID" && order.shipment.creationState !== "CREATED" && ["ADMIN", "WAREHOUSE"].includes(adminUser.role) ? <form action={retryBoxfulShipment}><input type="hidden" name="orderNumber" value={order.orderNumber} /><button className="rounded border p-3">Revisar y reintentar envío</button></form> : null}
+                  {order.payment?.status === "PAID" && order.shipment.creationState !== "CREATED" && ["ADMIN", "WAREHOUSE"].includes(adminUser.role) ? <AdminMutationForm action={retryBoxfulShipment}><input type="hidden" name="orderNumber" value={order.orderNumber} /><button className="rounded border p-3">Revisar y reintentar envío</button></AdminMutationForm> : null}
                   {["ADMIN", "ACCOUNTING"].includes(adminUser.role) ? <Link className="block underline" href="/admin/boxful">Saldo estimado y distritos de Boxful</Link> : null}
                 </div> : null}
                 <InfoBlock label="Paquetería" value={order.shipment?.courierName ?? "Pendiente"} />
@@ -185,7 +186,7 @@ export default async function AdminOrderDetailPage({
                   validado del proveedor de pago.
                 </p>
               ) : (
-                <form action={updateAdminOrderStatus} className="mt-4 space-y-3">
+                <AdminMutationForm action={updateAdminOrderStatus} className="mt-4 space-y-3">
                   <input name="orderNumber" type="hidden" value={order.orderNumber} />
                   <label className="block text-sm font-semibold">
                     Estado de orden
@@ -238,7 +239,7 @@ export default async function AdminOrderDetailPage({
                   <button className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-white">
                     Guardar estado
                   </button>
-                </form>
+                </AdminMutationForm>
               )}
             </section>
 

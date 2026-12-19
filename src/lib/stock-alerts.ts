@@ -1,9 +1,10 @@
+import { isDemoMode } from "./site-mode";
 import { z } from "zod";
 import { normalizeCartSku, sanitizeCartQuantity } from "./cart-validation";
 import { db } from "./db";
 import { logError } from "./logger";
 
-export type CreateStockAlertResult = "created" | "db_unavailable" | "invalid" | "not_found";
+export type CreateStockAlertResult = "demo_disabled" | "created" | "db_unavailable" | "invalid" | "not_found";
 export const stockAlertStatuses = ["OPEN", "NOTIFIED", "CLOSED", "CANCELLED"] as const;
 
 export type StockAlertStatus = (typeof stockAlertStatuses)[number];
@@ -46,6 +47,7 @@ export function parseStockAlertStatus(value: string) {
 }
 
 export async function createStockAlertRequest(formData: FormData): Promise<CreateStockAlertResult> {
+  if (isDemoMode()) return "demo_disabled";
   const parsed = parseStockAlertFormData(formData);
   if (!parsed.success) return "invalid";
 

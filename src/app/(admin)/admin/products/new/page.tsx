@@ -1,3 +1,4 @@
+import { DemoReadOnly } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -39,11 +40,11 @@ export default async function NewAdminProductPage() {
         </div>
 
         <section className="mt-5">
-          <AdminProductForm
+          <DemoReadOnly><AdminProductForm
             action={createAdminProduct}
             categories={categories}
             submitLabel="Crear producto"
-          />
+          /></DemoReadOnly>
         </section>
       </div>
     </main>

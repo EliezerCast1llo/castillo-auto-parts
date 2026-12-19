@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { SiteHeader } from "@/components/site-header";
@@ -92,7 +93,7 @@ export default async function AdminFiscalProfilePage({ searchParams }: PageProps
           </div>
         ) : null}
 
-        <form action={updateFiscalProfile} className="mt-5 space-y-5">
+        <AdminMutationForm action={updateFiscalProfile} className="mt-5 space-y-5">
           <section className="rounded-md border border-border bg-card p-5">
             <h2 className="text-lg font-bold text-primary">Emisor</h2>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -194,7 +195,7 @@ export default async function AdminFiscalProfilePage({ searchParams }: PageProps
           <button className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-white">
             Guardar perfil fiscal
           </button>
-        </form>
+        </AdminMutationForm>
       </div>
     </main>
   );

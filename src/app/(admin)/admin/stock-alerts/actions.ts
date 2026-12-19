@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAdminAuditLog } from "@/lib/admin-audit";
@@ -16,6 +17,7 @@ class StockAlertAdminError extends Error {
 
 export async function updateStockAlertStatus(formData: FormData) {
   await requireAdminRole("ADMIN", "SUPPORT", "WAREHOUSE");
+  assertAdminWriteEnabled();
 
   const alertId = formString(formData, "alertId");
   const status = parseStockAlertStatus(formString(formData, "status"));

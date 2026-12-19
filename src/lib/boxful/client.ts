@@ -1,3 +1,4 @@
+import { isDemoMode } from "../site-mode";
 import "server-only";
 import { OperationalError } from "../operational-error";
 import { z } from "zod";
@@ -10,6 +11,7 @@ export class BoxfulHttpError extends OperationalError {
   constructor(readonly status: number) { super(status >= 500 ? "PROVIDER_UNAVAILABLE" : "PROVIDER_REJECTED", "Boxful request failed."); }
 }
 export async function boxfulHttp(path: string, body?: unknown, token?: string) {
+  if (isDemoMode()) throw new OperationalError("CONFIG_INVALID", "Shipping is disabled in demo mode.");
   const config = boxfulConfig();
   try {
     const response = await fetch(new URL(path, config.baseUrl), {
@@ -27,6 +29,7 @@ export async function boxfulHttp(path: string, body?: unknown, token?: string) {
 }
 
 export async function boxfulAccessToken() {
+  if (isDemoMode()) throw new OperationalError("CONFIG_INVALID", "Shipping is disabled in demo mode.");
   const config = boxfulConfig();
   // INSERT ON CONFLICT is committed before locking; an empty Prisma upsert can
   // fall back to read-then-create and race on the first request.

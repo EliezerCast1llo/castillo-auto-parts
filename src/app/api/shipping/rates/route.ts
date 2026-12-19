@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { createAsyncRateLimiter, type AsyncRateLimiter } from "@/lib/rate-limit-redis";
 import { getClientIp } from "@/lib/request-ip";
 import { NextResponse } from "next/server";
@@ -17,6 +18,7 @@ const destinationSchema = z.object({
 
 export async function POST(request: Request) {
   const headers = { "Cache-Control": "no-store" };
+  if (isDemoMode()) return NextResponse.json({ rates: [], reason: "demo_disabled" }, { headers });
   try {
     limiter ??= createAsyncRateLimiter({ maxAttempts: 30, windowMs: 60_000, lockoutMs: 60_000 });
     const attempt = await limiter.registerFailure(`shipping:${getClientIp(request.headers)}`);

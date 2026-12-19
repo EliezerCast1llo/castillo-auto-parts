@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAdminAuditLog } from "@/lib/admin-audit";
@@ -20,6 +21,7 @@ function back(formData: FormData, estado: string): never {
 
 async function audit(action: string, invoiceId: string, metadata: Record<string, string | null>) {
   const adminUser = await requireAdminRole("ADMIN", "ACCOUNTING");
+  assertAdminWriteEnabled();
   const invoice = await db.invoiceDte.findUnique({ where: { id: invoiceId }, select: { controlNumber: true, order: { select: { orderNumber: true } } } });
   await db.$transaction((tx) => writeAdminAuditLog(tx, {
     action, adminUserEmail: adminUser.email, adminUserId: adminUser.id, entityId: invoiceId,
@@ -36,6 +38,7 @@ function outcomeOf(error: unknown): string {
 
 export async function retryDteAction(formData: FormData) {
   await requireAdminRole("ADMIN", "ACCOUNTING");
+  assertAdminWriteEnabled();
   const invoiceId = String(formData.get("invoiceId") ?? "");
   let estado: string;
   try {
@@ -51,6 +54,7 @@ export async function retryDteAction(formData: FormData) {
 
 export async function reissueDteAction(formData: FormData) {
   await requireAdminRole("ADMIN", "ACCOUNTING");
+  assertAdminWriteEnabled();
   const invoiceId = String(formData.get("invoiceId") ?? "");
   let estado: string;
   try {
@@ -71,6 +75,7 @@ export async function correctFiscalDataAction(
   formData: FormData,
 ): Promise<{ fieldErrors: Partial<Record<string, string>>; formError?: string }> {
   const adminUser = await requireAdminRole("ADMIN", "ACCOUNTING");
+  assertAdminWriteEnabled();
   const orderNumber = String(formData.get("orderNumber") ?? "");
   const fields = {
     receiverName: String(formData.get("receiverName") ?? ""),
@@ -104,6 +109,7 @@ export async function correctFiscalDataAction(
 /** Corre ya el barrido del cron: contingencia, reconciliacion, entregas y avisos. */
 export async function runDteSweepAction(formData: FormData) {
   const adminUser = await requireAdminRole("ADMIN", "ACCOUNTING");
+  assertAdminWriteEnabled();
   await runDteMaintenance();
   await db.$transaction((tx) => writeAdminAuditLog(tx, {
     action: "dte.sweep", adminUserEmail: adminUser.email, adminUserId: adminUser.id, entityId: "dte", entityLabel: "Barrido DTE", entityType: "InvoiceDte",

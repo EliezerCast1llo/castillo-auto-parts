@@ -1,3 +1,4 @@
+import { isDemoMode } from "./site-mode";
 import {
   InventoryStatus,
   OrderStatus,
@@ -40,6 +41,7 @@ export type CreateGuestOrderResult =
   | { accessToken?: string; checkoutUrl: string; orderNumber: string; status: "created" }
   | {
       status:
+        | "demo_disabled"
         | "coverage_unavailable"
         | "db_unavailable"
         | "duplicate_in_progress"
@@ -70,6 +72,7 @@ export async function createGuestCheckoutFromCart(
    */
   locale: Locale = defaultLocale,
 ): Promise<CreateGuestOrderResult> {
+  if (isDemoMode()) return { status: "demo_disabled" };
   const parsed = parseCheckoutFormData(formData);
   if (!parsed.success) return { status: "invalid" };
 

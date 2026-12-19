@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import type { InventoryStatus } from "@prisma/client";
 import { AlertTriangle, ArrowRight, Package, Plus, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
@@ -238,7 +239,7 @@ function QuickStockForm({
   status: InventoryStatus;
 }) {
   return (
-    <form action={updateAdminProductInventory} className="grid gap-3 sm:grid-cols-[90px_100px_1fr_90px]">
+    <AdminMutationForm action={updateAdminProductInventory} className="grid gap-3 sm:grid-cols-[90px_100px_1fr_90px]">
       <input name="productId" type="hidden" value={productId} />
       <AdminNumberInput defaultValue={quantityOnHand} label="Cantidad" name="quantityOnHand" />
       <AdminNumberInput defaultValue={reorderPoint} label="Alerta" name="reorderPoint" />
@@ -259,7 +260,7 @@ function QuickStockForm({
       <button className="mt-auto inline-flex h-10 items-center justify-center rounded-md border border-primary bg-card px-3 text-sm font-semibold text-primary">
         Guardar
       </button>
-    </form>
+    </AdminMutationForm>
   );
 }
 

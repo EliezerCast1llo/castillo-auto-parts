@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import type { Metadata } from "next";
 import { Barlow_Condensed, Outfit } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
@@ -50,6 +51,7 @@ export default function AdminLayout({
     <html lang="es">
       <body className={`${barlowCondensed.variable} ${outfit.variable} font-sans antialiased`}>
         <NextIntlClientProvider locale={defaultLocale}>
+          {isDemoMode() ? <p role="status" className="border-b border-ca-gold-500 bg-ca-navy-950 px-4 py-3 text-center text-sm font-semibold text-white">Panel de demostración: solo lectura. Los cambios están deshabilitados.</p> : null}
           <ToastProvider>{children}</ToastProvider>
         </NextIntlClientProvider>
       </body>

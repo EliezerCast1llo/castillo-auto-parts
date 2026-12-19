@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import { BellRing } from "lucide-react";
 import Link from "next/link";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -119,7 +120,7 @@ export default async function AdminStockAlertsPage({ searchParams }: AdminStockA
                       </td>
                       <td className="px-4 py-4 text-muted-foreground">{formatDate(alert.createdAt)}</td>
                       <td className="px-4 py-4">
-                        <form action={updateStockAlertStatus} className="flex min-w-52 gap-2">
+                        <AdminMutationForm action={updateStockAlertStatus} className="flex min-w-52 gap-2">
                           <input name="alertId" type="hidden" value={alert.id} />
                           <select
                             className="h-10 rounded-md border border-border bg-background px-2 text-sm"
@@ -135,7 +136,7 @@ export default async function AdminStockAlertsPage({ searchParams }: AdminStockA
                           <button className="h-10 rounded-md bg-primary px-3 text-sm font-semibold text-white">
                             Guardar
                           </button>
-                        </form>
+                        </AdminMutationForm>
                       </td>
                     </tr>
                   ))}

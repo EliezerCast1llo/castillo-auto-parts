@@ -1,3 +1,4 @@
+import { DemoReadOnly } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { requireAdminRole } from "@/lib/admin-auth";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -22,6 +23,6 @@ export default async function CatalogCsvImportPage() {
       <p>Compatibilidades: <code>Toyota|Corolla|2010|2018;Honda|Civic|2016|2020</code>. Sin motores; hasta 20 por producto.</p>
       <p className="text-sm text-muted-foreground">Descripción, número de parte, compatibilidades y medidas vacías conservan los valores de productos existentes. Para cambiarlos, proporciona valores; las medidas requieren las cuatro celdas. Se mantienen imágenes, traducciones, rutas y estado activo. Un producto inactivo seguirá inactivo: la vista previa lo advierte y puedes reactivarlo desde su ficha. Los nuevos se crean activos y requieren peso, largo, ancho y alto. También se rechazan actualizaciones de productos activos si faltan medidas; los borradores pueden conservarlas vacías.</p>
     </section>
-    <CatalogCsvImportForm />
+    <DemoReadOnly><CatalogCsvImportForm /></DemoReadOnly>
   </main>;
 }

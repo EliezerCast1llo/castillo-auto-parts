@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { z } from "zod";
 import { reconcileBoxfulShipment } from "@/lib/boxful/shipments";
@@ -7,6 +8,7 @@ export function validBoxfulToken(provided: string | null, expected: string) {
   return timingSafeEqual(createHash("sha256").update(provided || "").digest(), createHash("sha256").update(expected).digest()) && Boolean(provided);
 }
 export async function POST(request: Request) {
+  if (isDemoMode()) return new Response(null, { status: 404 });
   const secret = process.env.BOXFUL_WEBHOOK_SECRET;
   if (!secret || secret.length < 32) return Response.json({ ok: false }, { status: 503 });
   // Authentication before body/DB/provider work; invalid traffic spends no error budget.

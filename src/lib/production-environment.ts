@@ -1,3 +1,5 @@
+import { isDemoMode } from "./site-mode";
+
 type Environment = Record<string, string | undefined>;
 
 /** Only the test runner's disposable PostgreSQL schema may use test providers. */
@@ -63,16 +65,18 @@ export function validateProductionEnvironment(environment: Environment = process
   if (!isolatedE2E) {
     url("NEXT_PUBLIC_SITE_URL", ["https:"]);
     url("NEXTAUTH_URL", ["https:"]);
-    if (value("PAYMENT_PROVIDER") !== "wompi") {
-      errors.push("PAYMENT_PROVIDER: must be wompi; mock is forbidden in production");
-    } else {
-      for (const name of ["WOMPI_APP_ID", "WOMPI_API_SECRET"]) required(name);
-      if (value("WOMPI_ENVIRONMENT") !== "production") {
-        errors.push("WOMPI_ENVIRONMENT: must be production");
-      }
-      url("WOMPI_WEBHOOK_URL", ["https:"]);
-      for (const name of ["WOMPI_API_BASE_URL", "WOMPI_IDENTITY_BASE_URL"]) {
-        if (value(name)) url(name, ["https:"]);
+    if (!isDemoMode(environment)) {
+      if (value("PAYMENT_PROVIDER") !== "wompi") {
+        errors.push("PAYMENT_PROVIDER: must be wompi; mock is forbidden in production");
+      } else {
+        for (const name of ["WOMPI_APP_ID", "WOMPI_API_SECRET"]) required(name);
+        if (value("WOMPI_ENVIRONMENT") !== "production") {
+          errors.push("WOMPI_ENVIRONMENT: must be production");
+        }
+        url("WOMPI_WEBHOOK_URL", ["https:"]);
+        for (const name of ["WOMPI_API_BASE_URL", "WOMPI_IDENTITY_BASE_URL"]) {
+          if (value(name)) url(name, ["https:"]);
+        }
       }
     }
     if (value("EMAIL_PROVIDER").toLowerCase() !== "resend") {

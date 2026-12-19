@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -48,7 +49,7 @@ export default async function NewAdminUserPage({ searchParams }: NewAdminUserPag
           </div>
         ) : null}
 
-        <form action={createAdminUserAction} className="mt-6 space-y-5 rounded-md border border-border bg-card p-5">
+        <AdminMutationForm action={createAdminUserAction} className="mt-6 space-y-5 rounded-md border border-border bg-card p-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-semibold">
               Nombre completo
@@ -130,7 +131,7 @@ export default async function NewAdminUserPage({ searchParams }: NewAdminUserPag
               Cancelar
             </Link>
           </div>
-        </form>
+        </AdminMutationForm>
       </div>
     </main>
   );

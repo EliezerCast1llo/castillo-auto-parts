@@ -1,3 +1,4 @@
+import { isDemoMode } from "./site-mode";
 import "server-only";
 import { boxfulShippingProvider } from "./boxful/provider";
 import type { BoxfulSnapshot } from "./boxful/provider";
@@ -46,6 +47,7 @@ export const fakeShippingProvider: ShippingRateProvider = {
 };
 
 export function getShippingProvider(env = process.env): ShippingRateProvider {
+  if (isDemoMode(env)) return unavailableShippingProvider;
   if (env.SHIPPING_PROVIDER === "boxful") return boxfulShippingProvider;
   if (env.SHIPPING_PROVIDER !== "fake") return unavailableShippingProvider;
   return ["development", "test"].includes(env.NODE_ENV ?? "") || isIsolatedE2EEnvironment(env)
@@ -53,6 +55,7 @@ export function getShippingProvider(env = process.env): ShippingRateProvider {
 }
 
 export async function getShippingRates(request: ShippingRequest, provider = getShippingProvider()) {
+  if (isDemoMode()) return [];
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const rates = await Promise.race([

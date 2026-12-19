@@ -1,3 +1,4 @@
+import { AdminMutationForm } from "@/components/admin/demo-read-only";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -69,7 +70,7 @@ export default async function EditAdminUserPage({ params, searchParams }: EditAd
           </div>
         ) : null}
 
-        <form action={updateAdminUserAction} className="mt-6 space-y-5 rounded-md border border-border bg-card p-5">
+        <AdminMutationForm action={updateAdminUserAction} className="mt-6 space-y-5 rounded-md border border-border bg-card p-5">
           <input type="hidden" name="id" value={targetUser.id} />
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -190,7 +191,7 @@ export default async function EditAdminUserPage({ params, searchParams }: EditAd
               Cancelar
             </Link>
           </div>
-        </form>
+        </AdminMutationForm>
       </div>
     </main>
   );

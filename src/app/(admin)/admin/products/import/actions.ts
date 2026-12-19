@@ -1,5 +1,6 @@
 "use server";
 
+import { assertAdminWriteEnabled } from "@/lib/demo-guards";
 import { revalidatePath, updateTag } from "next/cache";
 import { requireAdminRole } from "@/lib/admin-auth";
 import { formString } from "@/lib/form-utils";
@@ -16,6 +17,7 @@ export type CatalogImportState =
 
 export async function previewCsvImport(form: FormData): Promise<CatalogImportState> {
   const actor = await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) return { kind: "error", message: "Selecciona un archivo CSV UTF-8." };
   if (file.size > MAX_CSV_BYTES) return { kind: "error", message: "El archivo supera 256 KiB. Divide el catálogo en lotes de hasta 200 productos." };
@@ -34,6 +36,7 @@ export async function previewCsvImport(form: FormData): Promise<CatalogImportSta
 
 export async function confirmCsvImport(form: FormData): Promise<CatalogImportState> {
   const actor = await requireAdminRole("ADMIN");
+  assertAdminWriteEnabled();
   const source = typeof form.get("source") === "string" ? form.get("source") as string : "";
   if (new TextEncoder().encode(source).byteLength > MAX_CSV_BYTES) return { kind: "error", message: "El archivo supera 256 KiB." };
   const deactivateDemo = formString(form, "deactivateDemo") === "true";

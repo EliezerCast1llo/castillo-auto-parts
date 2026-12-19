@@ -1,5 +1,6 @@
 "use server";
 
+import { isDemoMode } from "@/lib/site-mode";
 import { AuthError } from "next-auth";
 import { headers } from "next/headers";
 import { getActionLocale } from "@/lib/i18n/action-locale";
@@ -14,6 +15,7 @@ let _registerRateLimiter: AsyncRateLimiter | undefined;
 
 export async function registerAction(formData: FormData) {
   const locale = await getActionLocale();
+  if (isDemoMode()) redirect({ href: { pathname: "/auth/register", query: { estado: "demo_disabled" } }, locale });
   const registerRateLimiter = (_registerRateLimiter ??= createRegisterRateLimiter());
   const name = formString(formData, "name").trim();
   const email = formString(formData, "email").trim().toLowerCase();

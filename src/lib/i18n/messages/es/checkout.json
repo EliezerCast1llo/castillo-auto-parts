@@ -112,5 +112,6 @@
     "address": "Dirección fiscal",
     "loading": "Cargando…",
     "taxCreditNote": "Revisa estos datos: el comprobante se emite tal como los escribas."
-  }
+  },
+  "demoNotice": "Puedes explorar el proceso de compra. El pago está deshabilitado y no se creará ninguna orden."
 }

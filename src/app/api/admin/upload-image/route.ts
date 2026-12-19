@@ -18,6 +18,7 @@
  * Response 500: error de upload o DB
  */
 
+import { isDemoMode } from "@/lib/site-mode";
 import { logError } from "@/lib/logger";
 import { type NextRequest, NextResponse } from "next/server";
 import { getAdminUserForHandler } from "@/lib/admin-auth";
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest) {
   // 1. Autenticación y autorización admin (solo ADMIN y MARKETING)
   const auth = await getAdminUserForHandler("ADMIN", "MARKETING");
   if ("response" in auth) return auth.response;
+  if (isDemoMode()) return NextResponse.json({ error: "Panel de demostración: solo lectura." }, { status: 403 });
 
   // 2. Rate limit por usuario admin (no por IP: el x-forwarded-for es spoofeable y
   //    permitiría dejar a un admin fuera de subir imágenes con 30 requests). Tras

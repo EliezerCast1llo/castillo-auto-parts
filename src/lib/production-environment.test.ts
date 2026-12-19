@@ -119,3 +119,28 @@ describe("production startup configuration", () => {
     expect(log.mock.calls[0][0]).toContain("DATABASE_URL");
   });
 });
+
+describe("demo production startup", () => {
+  const demo = Object.fromEntries(Object.entries({ ...valid, SITE_MODE: "demo" })
+    .filter(([key]) => key !== "PAYMENT_PROVIDER" && !key.startsWith("WOMPI_")));
+  it("starts without any payment configuration, even with an arbitrary provider setting", () => {
+    expect(() => validateProductionEnvironment(demo)).not.toThrow();
+    for (const provider of ["mock", "wompi", "invalid"]) {
+      expect(() => validateProductionEnvironment({ ...demo, PAYMENT_PROVIDER: provider })).not.toThrow();
+    }
+  });
+  it.each(Object.keys(demo).filter((key) => !["SITE_MODE", "NODE_ENV"].includes(key)))(
+    "still requires %s", (key) => {
+      expect(() => validateProductionEnvironment({ ...demo, [key]: "" })).toThrow(key);
+    },
+  );
+  it.each(["", "DEMO", "demo ", "catalog"])("requires real payments outside the exact demo opt-in: %s", (mode) => {
+    expect(() => validateProductionEnvironment({ ...demo, SITE_MODE: mode })).toThrow("PAYMENT_PROVIDER");
+  });
+  it("keeps DTE, email, HTTPS and separate secrets requirements", () => {
+    expect(() => validateProductionEnvironment({ ...demo, DTE_MODE: "mock" })).toThrow("DTE_MODE");
+    expect(() => validateProductionEnvironment({ ...demo, EMAIL_PROVIDER: "console" })).toThrow("EMAIL_PROVIDER");
+    expect(() => validateProductionEnvironment({ ...demo, NEXTAUTH_URL: "http://shop.example.com" })).toThrow("NEXTAUTH_URL");
+    expect(() => validateProductionEnvironment({ ...demo, GUEST_CART_SECRET: valid.ADMIN_ACCESS_SECRET })).toThrow("GUEST_CART_SECRET");
+  });
+});

@@ -1,8 +1,10 @@
+import { verifyDemoProductionStartup } from "./demo-startup-smoke";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 
+const demo = process.argv.includes("--demo");
 const baseDatabaseUrl = process.env.E2E_DATABASE_URL || process.env.DATABASE_URL;
 
 if (!baseDatabaseUrl) {
@@ -15,8 +17,9 @@ const isolatedDatabaseUrl = withSchema(baseDatabaseUrl, schemaName);
 const baseDatabaseUrlWithoutSchema = withoutSchema(baseDatabaseUrl);
 const e2ePort = process.env.E2E_PORT || process.env.PLAYWRIGHT_PORT || "3100";
 const e2eBaseUrl = process.env.PLAYWRIGHT_BASE_URL || `http://localhost:${e2ePort}`;
-const e2eEnv = {
+const e2eEnv: NodeJS.ProcessEnv = {
   ...process.env,
+  SITE_MODE: demo ? "demo" : "",
   ALLOW_MOCK_PAYMENT_IN_E2E: "true",
   ADMIN_ACCESS_PASSWORD: process.env.E2E_ADMIN_ACCESS_PASSWORD || "e2e-admin-password-for-local-runs",
   ADMIN_ACCESS_SECRET:
@@ -50,6 +53,15 @@ const e2eEnv = {
   UPSTASH_REDIS_REST_URL: process.env.E2E_UPSTASH_REDIS_REST_URL || "",
 };
 
+if (demo) {
+  for (const key of Object.keys(e2eEnv)) {
+    if (key === "PAYMENT_PROVIDER" || key.startsWith("WOMPI_")) delete e2eEnv[key];
+  }
+  e2eEnv.DTE_MODE = "manual";
+  // Configured shipping must still remain inactive in demo.
+  e2eEnv.SHIPPING_PROVIDER = "boxful";
+}
+
 async function main() {
   let exitCode = 0;
 
@@ -60,7 +72,9 @@ async function main() {
     rmSync(".next", { force: true, recursive: true });
     run("npm", ["run", "build"], e2eEnv);
 
-    const playwrightArgs = process.argv.slice(2);
+    if (demo) await verifyDemoProductionStartup(e2eEnv);
+    const args = process.argv.slice(2).filter((arg) => arg !== "--demo");
+    const playwrightArgs = demo && !args.length ? ["tests/e2e/demo.spec.ts"] : args;
     run("npx", ["playwright", "test", ...playwrightArgs], e2eEnv);
   } catch (error) {
     exitCode = error instanceof CommandError ? error.exitCode : 1;

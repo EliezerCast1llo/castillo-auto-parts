@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/site-mode";
 import type { Metadata } from "next";
 import { Barlow_Condensed, Outfit } from "next/font/google";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
@@ -36,7 +37,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale: requestedLocale } = await params;
   const locale = hasLocale(locales, requestedLocale) ? requestedLocale : defaultLocale;
-  const indexable = isPublishedLocale(locale);
+  const indexable = !isDemoMode() && isPublishedLocale(locale);
   const t = await getTranslations({ locale, namespace: "Common" });
 
   return {
@@ -91,11 +92,13 @@ export default async function StorefrontLayout({
   setRequestLocale(locale);
 
   const messages = loadMessages(locale);
+  const t = await getTranslations({ locale, namespace: "Common" });
 
   return (
     <html lang={locale}>
       <body className={`${barlowCondensed.variable} ${outfit.variable} font-sans antialiased`}>
         <NextIntlClientProvider locale={locale} messages={pickClientMessages(messages)}>
+          {isDemoMode() ? <p data-testid="demo-banner" className="border-b border-ca-gold-500 bg-ca-navy-950 px-4 py-3 text-center text-sm font-semibold text-white">{t("demoBanner")}</p> : null}
           <ToastProvider>{children}</ToastProvider>
           <CookieConsentSlot />
         </NextIntlClientProvider>
